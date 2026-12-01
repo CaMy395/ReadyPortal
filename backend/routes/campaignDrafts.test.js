@@ -44,8 +44,13 @@ test("saved drafts need the current complete preview and test and bulk sends can
   const priorSender = process.env.BREVO_FROM_EMAIL;
   process.env.BREVO_API_KEY = "test-only";
   process.env.BREVO_FROM_EMAIL = "sender@example.com";
+  let denySenderLookup = false;
   globalThis.fetch = async (url, params) => {
     const path = new URL(url).pathname;
+    if (path === "/v3/senders") {
+      if (denySenderLookup) return Response.json({ message: "Unrecognised IP address" }, { status: 401 });
+      return Response.json({ senders: [{ email: "SENDER@example.com", active: true }] });
+    }
     if (path === "/v3/smtp/blockedContacts") {
       return Response.json({ contacts: [{ email: "BLOCKED@example.com" }], count: 1 });
     }
@@ -76,6 +81,12 @@ test("saved drafts need the current complete preview and test and bulk sends can
   t.after(() => server.close());
   await once(server, "listening");
   const base = `http://127.0.0.1:${server.address().port}`;
+  const health = () => fetch(base + "/connection").then((res) => res.json());
+  assert.equal((await health()).ok, true);
+  denySenderLookup = true;
+  assert.match((await health()).message, /IP restriction.*401/);
+  denySenderLookup = false;
+  assert.equal(delivered.length, 0);
   const preview = await fetch(base + "/1/preview").then((res) => res.json());
   assert.equal(preview.revision, 1);
   assert.deepEqual(preview.outstanding, ["header image", "button URL", "business mailing address"]);

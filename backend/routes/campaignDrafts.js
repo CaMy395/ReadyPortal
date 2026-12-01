@@ -104,6 +104,47 @@ export default function campaignDraftRouter(pool, getAudience, sendEmailCampaign
     res.json({ drafts: result.rows });
   }));
 
+  router.get("/connection", async (_req, res) => {
+    res.set("Cache-Control", "no-store");
+    const apiKey = process.env.BREVO_API_KEY;
+    const sender = (process.env.BREVO_FROM_EMAIL || process.env.BREVO_SENDER_EMAIL || "").trim();
+    if (!apiKey || !sender) {
+      return res.json({
+        ok: false, message: !apiKey
+          ? "ReadyPortal has no Brevo API key at runtime."
+          : "ReadyPortal has no Brevo sender email at runtime.",
+      });
+    }
+    try {
+      const response = await fetch("https://api.brevo.com/v3/senders", {
+        headers: { "api-key": apiKey }, signal: AbortSignal.timeout(10000),
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}));
+        const ipRestricted = /ip address|allowlist|whitelist/i.test(String(result.message || ""));
+        const reason = ipRestricted
+          ? "Brevo reports an IP restriction for this connection."
+          : response.status === 401 || response.status === 403
+            ? "Brevo denied access to the sender list. Check the key, its permissions, and Brevo access settings."
+            : "Brevo could not return the sender list.";
+        return res.json({ ok: false, sender, message: `${reason} (HTTP ${response.status})` });
+      }
+      const { senders } = await response.json();
+      if (!Array.isArray(senders)) throw new Error("Invalid Brevo sender response.");
+      const matches = senders.filter((entry) => entry.email?.trim().toLowerCase() === sender.toLowerCase());
+      if (!matches.some(({ active }) => active === true)) {
+        return res.json({
+          ok: false, sender,
+          message: matches.length ? "Brevo found this sender, but it is inactive." : "Brevo did not find this sender in the account behind the live key.",
+        });
+      }
+      res.json({ ok: true, sender, message: "Brevo accepted the live key for the sender check and reports this sender is active. Delivery still needs a test." });
+    } catch (error) {
+      console.error("Brevo connection check:", error.code || error.name);
+      res.json({ ok: false, sender, message: "ReadyPortal could not complete the Brevo connection check." });
+    }
+  });
+
   router.get("/audience", route(async (_req, res) => {
     try {
       res.json({ count: (await eligibleRecipients(getAudience)).length });

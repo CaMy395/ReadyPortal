@@ -23,6 +23,7 @@ export default function CampaignDrafts() {
   const [count, setCount] = useState(null);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState(null);
+  const [connection, setConnection] = useState(null);
   const lock = useRef(false);
 
   useEffect(() => {
@@ -115,6 +116,18 @@ export default function CampaignDrafts() {
         <button type="button" disabled={busy} onClick={() => open(makeBlank())}>New draft</button>
       </div>
       <p className="campaign-hint">Sender Ready Bartending. Drafts stay inactive until you approve the saved preview and send manually.</p>
+      <div className="campaign-options">
+        <button type="button" disabled={busy} onClick={() => run(async () => {
+          setConnection(null);
+          const { data } = await axios.get(`${endpoint}/connection`);
+          setConnection(data);
+        })}>Check Brevo connection</button>
+      </div>
+      {connection && (
+        <p role="status" className={connection.ok ? "campaign-success" : "campaign-error"}>
+          {connection.message}{connection.sender && ` Configured sender: ${connection.sender}`}
+        </p>
+      )}
       {list.map((entry) => (
         <div className="campaign-row" key={entry.id}>
           <div><strong>{entry.content.internalName}</strong><div className="campaign-hint">{entry.content.subject}</div></div>
