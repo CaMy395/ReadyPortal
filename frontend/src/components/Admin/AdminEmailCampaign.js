@@ -2,6 +2,7 @@ import { API_BASE_URL } from "../../apiConfig";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import axios from "axios";
 import "./AdminEmailCampaign.css";
+import CampaignDrafts from "./CampaignDrafts";
 
 const API = API_BASE_URL;
 const easternTime = new Intl.DateTimeFormat("en-US", {
@@ -10,6 +11,7 @@ const easternTime = new Intl.DateTimeFormat("en-US", {
 const errorMessage = (error, fallback) => error.response?.data?.error || fallback;
 
 export default function AdminEmailCampaign() {
+  const [showDrafts, setShowDrafts] = useState(false);
   const [channel, setChannel] = useState("email");
   const [mode, setMode] = useState("now");
   const [subject, setSubject] = useState("");
@@ -144,6 +146,13 @@ export default function AdminEmailCampaign() {
         <h1>Campaigns</h1>
         <p>Send email and text updates to clients who opted in to each channel.</p>
       </header>
+
+      <div className="campaign-options" style={{ marginBottom: 16 }}>
+        <button type="button" onClick={() => setShowDrafts(!showDrafts)} aria-expanded={showDrafts}>
+          {showDrafts ? "Hide branded drafts" : "Open branded drafts"}
+        </button>
+      </div>
+      {showDrafts && <CampaignDrafts />}
 
       <div className="campaign-layout">
         <section className="campaign-panel" aria-labelledby="campaign-compose">

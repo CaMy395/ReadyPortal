@@ -1,0 +1,87 @@
+import express from "express";
+import { once } from "node:events";
+import test from "node:test";
+import assert from "node:assert/strict";
+import campaignDraftRouter from "./campaignDrafts.js";
+import { avrcGrandReveal } from "../services/avrcGrandReveal.js";
+
+test("saved drafts need the current complete preview and test and bulk sends can each be claimed only once", async (t) => {
+  const draft = { id: "1", revision: 1, status: "draft", content: { ...avrcGrandReveal } };
+  const pool = {
+    async query(sql) {
+      if (sql.startsWith("SELECT")) return { rows: [{ ...draft }] };
+      if (sql.includes("INSERT INTO email_campaign_draft_tests")) {
+        const unclaimed = !this.testClaimed;
+        this.testClaimed = true;
+        return { rowCount: Number(unclaimed) };
+      }
+      if (sql.includes("SET status='sending'")) {
+        if (draft.status !== "draft") return { rowCount: 0 };
+        draft.status = "sending";
+        return { rowCount: 1 };
+      }
+      if (sql.includes("SET status=$2")) draft.status = "sent";
+      return { rowCount: 1 };
+    },
+  };
+  const delivered = [];
+  const audience = [
+    { email: "subscribed@example.com" },
+    { email: "blocked@example.com" },
+    { email: "unsubscribed@example.com" },
+  ];
+  const originalFetch = globalThis.fetch;
+  const priorKey = process.env.BREVO_API_KEY;
+  const priorSender = process.env.BREVO_FROM_EMAIL;
+  process.env.BREVO_API_KEY = "test-only";
+  process.env.BREVO_FROM_EMAIL = "sender@example.com";
+  globalThis.fetch = async (url, params) => {
+    const path = new URL(url).pathname;
+    if (path === "/v3/smtp/blockedContacts") {
+      return Response.json({ contacts: [{ email: "BLOCKED@example.com" }], count: 1 });
+    }
+    if (path === "/v3/contacts") {
+      return Response.json({ contacts: [{ email: "unsubscribed@example.com", emailBlacklisted: true }], count: 1 });
+    }
+    return originalFetch(url, params);
+  };
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    if (priorKey === undefined) delete process.env.BREVO_API_KEY;
+    else process.env.BREVO_API_KEY = priorKey;
+    if (priorSender === undefined) delete process.env.BREVO_FROM_EMAIL;
+    else process.env.BREVO_FROM_EMAIL = priorSender;
+  });
+  const app = express();
+  app.use(express.json());
+  app.use(campaignDraftRouter(pool, async () => audience, async (recipients, subject) => {
+    delivered.push({ recipients, subject });
+    return { attempted: recipients.length, sent: recipients.length, failed: 0 };
+  }, () => "https://example.com/unsubscribe"));
+  const server = app.listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await once(server, "listening");
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const preview = await fetch(base + "/1/preview").then((res) => res.json());
+  assert.equal(preview.revision, 1);
+  assert.deepEqual(preview.outstanding, ["header image", "button URL", "business mailing address"]);
+  const post = (path, body) => fetch(base + path, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  });
+  assert.equal((await post("/1/send", { approvedRevision: 1 })).status, 400);
+  assert.equal(delivered.length, 0);
+  Object.assign(draft.content, {
+    imageUrl: "https://example.com/flyer.jpg", ctaUrl: "https://www.instagram.com/reel/example/",
+    mailingAddress: "123 Main Street",
+  });
+  assert.equal((await post("/1/test", { approvedRevision: 2, email: "owner@example.com" })).status, 409);
+  assert.equal((await post("/1/test", { approvedRevision: 1, email: "owner@example.com" })).status, 200);
+  assert.equal((await post("/1/test", { approvedRevision: 1, email: "OWNER@example.com" })).status, 409);
+  assert.deepEqual(await fetch(base + "/audience").then((res) => res.json()), { count: 1 });
+  const attempts = await Promise.all([post("/1/send", { approvedRevision: 1 }), post("/1/send", { approvedRevision: 1 })]);
+  assert.deepEqual(attempts.map(({ status }) => status).sort(), [200, 409]);
+  assert.deepEqual(delivered, [
+    { recipients: [{ email: "owner@example.com" }], subject: `[TEST] ${draft.content.subject}` },
+    { recipients: [{ email: "subscribed@example.com" }], subject: draft.content.subject },
+  ]);
+});

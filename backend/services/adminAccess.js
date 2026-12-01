@@ -83,6 +83,7 @@ export function sectionPermissions(path, method) {
   if (/^\/api\/(?:intake-forms|rental-inquiries|craft-cocktails|mix-n-sip)(?:\/|$)/.test(path)) return ['tasks.manage'];
   if (/^\/api\/(?:bartending-course|bartending-classes)(?:\/|$)/.test(path)) return ['people.manage','tasks.manage'];
   if (/^\/api\/admin\/(?:users|staff-with-ratings|feedback|training-students|training-courses|training-certificates|bartending-course)(?:\/|$)/.test(path) || /^\/admin\/(?:students|inquiries|classes|class-sessions)(?:\/|$)/.test(path)) return ['people.manage'];
+  if (/^\/api\/admin\/email-campaign-drafts(?:\/|$)/.test(path)) return ['people.manage'];
   if (path === '/api/admin-form-reads') return ['tasks.manage'];
   if (/^\/(?:api\/send-(?:campaign|sms-campaign)$|admin\/(?:email-campaign[^/]*|scheduled-campaigns|client-preferences-link)(?:\/|$))/.test(path)) return ['people.manage'];
   if (/^\/(?:api\/admin\/(?:events|attendance)(?:\/|$)|admin\/gigs(?:\/|$)|admin-availability(?:\/|$)|api\/schedule(?:\/|$)|gigs(?:\/|$)|appointments(?:\/|$))/.test(path)) return /\/attendance\/.*\/pay$/.test(path) ? ['finance.manage'] : ['schedule.manage'];

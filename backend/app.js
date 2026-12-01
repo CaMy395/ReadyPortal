@@ -38,6 +38,7 @@ import { generateTrainingCertificatePDF } from "./services/trainingCertificateSe
 import { planMainStaffUnclaim, applyPromotedUserId } from './services/gigPromotion.js';
 import { syncSquarePayout } from './services/squarePayoutSync.js';
 import { ensureAccountingSchema } from './services/accountingSchema.js';
+import campaignDraftRouter from "./routes/campaignDrafts.js";
 import adminAccessRouter from './routes/adminAccess.js';
 import bankingMfaRouter from './routes/bankingMfa.js';
 import visitorPushRouter from './routes/visitorPush.js';
@@ -13996,6 +13997,8 @@ app.post("/api/campaign-unsubscribe", async (req, res) => {
     res.status(500).send("Could not save your preference. Please try again.");
   }
 });
+
+app.use("/api/admin/email-campaign-drafts", campaignDraftRouter(pool, campaignAudience, sendEmailCampaign, unsubscribeUrl));
 
 const emailCampaign = async (req, res) => {
   const { subject, message, sendTo = "clients" } = req.body || {};

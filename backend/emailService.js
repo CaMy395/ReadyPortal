@@ -1666,7 +1666,7 @@ const sendCancellationEmail = async ({
 ========================================================= */
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const sendEmailCampaign = async (clients, subject, message, imageFile, unsubscribeUrl) => {
+const sendEmailCampaign = async (clients, subject, message, imageFile, unsubscribeUrl, options = {}) => {
   const stats = { attempted: clients.length, sent: 0, failed: 0 };
   if (!clients.length) return stats;
   const apiKey = process.env.BREVO_API_KEY;
@@ -1683,14 +1683,15 @@ const sendEmailCampaign = async (clients, subject, message, imageFile, unsubscri
     : undefined;
 
   for (const client of clients) {
-    const link = unsubscribeUrl(client).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+    const rawLink = unsubscribeUrl(client);
+    const link = rawLink.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
     let logEntry;
     try {
       await apiInstance.sendTransacEmail({
-        sender: { name: process.env.BREVO_FROM_NAME || "Ready Bartending", email: senderEmail },
+        sender: { name: options.senderName || process.env.BREVO_FROM_NAME || "Ready Bartending", email: senderEmail },
         to: [{ email: client.email, name: client.full_name || "" }],
         subject,
-        htmlContent: `<div style="font-family:Arial,sans-serif"><p>${safeMessage}</p>
+        htmlContent: options.render ? options.render(rawLink) : `<div style="font-family:Arial,sans-serif"><p>${safeMessage}</p>
           <p><a href="${link}">Unsubscribe from marketing emails</a></p></div>`,
         attachment,
       });
