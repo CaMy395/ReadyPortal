@@ -16,6 +16,7 @@ import path from 'path';
 import os from 'os'; // Import path to handle static file serving
 import { fileURLToPath } from 'url'; // Required for ES module __dirname
 import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
 import inventoryRouter from './routes/inventory.js';
 import trainingAttendanceRouter from './routes/trainingAttendance.js';
 import { locationId } from './services/inventoryStock.js';
