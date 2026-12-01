@@ -122,6 +122,22 @@ export default function campaignDraftRouter(pool, getAudience, sendEmailCampaign
       if (!response.ok) {
         const result = await response.json().catch(() => ({}));
         const ipRestricted = /ip address|allowlist|whitelist/i.test(String(result.message || ""));
+        if (response.status === 403 && !ipRestricted) {
+          const mailAccess = await fetch("https://api.brevo.com/v3/smtp/blockedContacts?limit=1", {
+            headers: { "api-key": apiKey }, signal: AbortSignal.timeout(10000),
+          });
+          await mailAccess.body?.cancel();
+          if (mailAccess.ok) {
+            return res.json({
+              ok: true, sender,
+              message: "Brevo accepted the live key for transactional email reads. This key cannot list senders, so sender status and sending still need verification.",
+            });
+          }
+          return res.json({
+            ok: false, sender,
+            message: `Brevo denied the sender lookup (HTTP 403), and the transactional email check returned HTTP ${mailAccess.status}.`,
+          });
+        }
         const reason = ipRestricted
           ? "Brevo reports an IP restriction for this connection."
           : response.status === 401 || response.status === 403

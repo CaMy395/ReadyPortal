@@ -44,14 +44,16 @@ test("saved drafts need the current complete preview and test and bulk sends can
   const priorSender = process.env.BREVO_FROM_EMAIL;
   process.env.BREVO_API_KEY = "test-only";
   process.env.BREVO_FROM_EMAIL = "sender@example.com";
-  let denySenderLookup = false;
+  let senderError = null;
+  let denyTransactionalRead = false;
   globalThis.fetch = async (url, params) => {
     const path = new URL(url).pathname;
     if (path === "/v3/senders") {
-      if (denySenderLookup) return Response.json({ message: "Unrecognised IP address" }, { status: 401 });
+      if (senderError) return Response.json({ message: senderError.message }, { status: senderError.status });
       return Response.json({ senders: [{ email: "SENDER@example.com", active: true }] });
     }
     if (path === "/v3/smtp/blockedContacts") {
+      if (denyTransactionalRead) return Response.json({}, { status: 403 });
       return Response.json({ contacts: [{ email: "BLOCKED@example.com" }], count: 1 });
     }
     if (path === "/v3/contacts") {
@@ -83,9 +85,17 @@ test("saved drafts need the current complete preview and test and bulk sends can
   const base = `http://127.0.0.1:${server.address().port}`;
   const health = () => fetch(base + "/connection").then((res) => res.json());
   assert.equal((await health()).ok, true);
-  denySenderLookup = true;
+  senderError = { status: 401, message: "Unrecognised IP address" };
   assert.match((await health()).message, /IP restriction.*401/);
-  denySenderLookup = false;
+  senderError = { status: 403, message: "Access denied for resource" };
+  const restrictedHealth = await health();
+  assert.equal(restrictedHealth.ok, true);
+  assert.match(restrictedHealth.message, /sender status and sending still need verification/);
+  assert.doesNotMatch(restrictedHealth.message, /blocked@example.com/);
+  denyTransactionalRead = true;
+  assert.equal((await health()).ok, false);
+  denyTransactionalRead = false;
+  senderError = null;
   assert.equal(delivered.length, 0);
   const preview = await fetch(base + "/1/preview").then((res) => res.json());
   assert.equal(preview.revision, 1);
