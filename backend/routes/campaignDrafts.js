@@ -264,12 +264,14 @@ export default function campaignDraftRouter(pool, getAudience, sendEmailCampaign
 
     let outcome = "unconfirmed";
     let providerStatus = null;
+    let providerDetail = "";
     let stats;
     try {
       stats = await deliver([{ email }], draft, `[TEST] ${draft.content.subject}`, (error) => {
         const status = Number(error?.statusCode || error?.response?.statusCode);
         if (Number.isInteger(status) && status >= 400 && status < 500 && status !== 408 && status !== 409) {
           providerStatus = status;
+          providerDetail = error.providerDetail || "";
         }
       });
       if (stats.sent === 1) outcome = "accepted";
@@ -285,7 +287,7 @@ export default function campaignDraftRouter(pool, getAudience, sendEmailCampaign
     if (outcome === "accepted") return res.json({ ...stats, outcome });
     if (outcome === "rejected") {
       return res.status(502).json({
-        error: `Brevo rejected the test (HTTP ${providerStatus}). You can retry this inbox after correcting the issue.`,
+        error: `Brevo rejected the test (HTTP ${providerStatus}). ${providerDetail ? `Brevo reported: ${providerDetail}` : "Brevo did not provide a readable reason."}`,
       });
     }
     res.status(502).json({ error: "Brevo acceptance could not be confirmed. Check Brevo logs before retrying." });

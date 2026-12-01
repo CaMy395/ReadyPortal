@@ -5,9 +5,23 @@ export async function submitBrevoEmail(apiKey, payload, request = fetch) {
     body: JSON.stringify(payload),
     signal: AbortSignal.timeout(15000),
   });
-  await response.body?.cancel().catch(() => {});
-  if (response.ok) return;
+  if (response.ok) {
+    await response.body?.cancel().catch(() => {});
+    return;
+  }
+
+  const body = await response.json().catch(() => ({}));
   const error = new Error(`Brevo email request returned HTTP ${response.status}.`);
+  if (response.status >= 400 && response.status < 500 && typeof body?.message === "string") {
+    error.providerDetail = body.message
+      .split(apiKey).join("[redacted]")
+      .replace(/https?:\/\/\S+/gi, "[link]")
+      .replace(/[\w.%+-]+@[\w.-]+\.[a-z]{2,}/gi, "[email address]")
+      .replace(/[A-Za-z0-9._=-]{32,}/g, "[redacted]")
+      .replace(/[\x00-\x1f\x7f]+/g, " ")
+      .trim().slice(0, 240);
+    if (/[<>{}]/.test(error.providerDetail)) delete error.providerDetail;
+  }
   error.statusCode = response.status;
   throw error;
 }

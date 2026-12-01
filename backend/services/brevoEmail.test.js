@@ -11,8 +11,12 @@ test("submits a single authenticated JSON request and preserves a Brevo rejectio
     assert.equal(options.method, "POST");
     assert.equal(options.headers["api-key"], "test-key");
     assert.deepEqual(JSON.parse(options.body), email);
-    return Response.json({ message: "Brevo returned confidential details" }, { status: 403 });
-  }), (error) => error.statusCode === 403 && error.message === "Brevo email request returned HTTP 403.");
+    return Response.json({ message: "Sender sender@example.com is invalid. Diagnostic: test-key" }, { status: 403 });
+  }), (error) => {
+    assert.equal(error.statusCode, 403);
+    assert.equal(error.providerDetail, "Sender [email address] is invalid. Diagnostic: [redacted]");
+    return true;
+  });
   assert.equal(calls, 1);
   await submitBrevoEmail("test-key", email, async () => Response.json({ messageId: "test" }, { status: 201 }));
 });

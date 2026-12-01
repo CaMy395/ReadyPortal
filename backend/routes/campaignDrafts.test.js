@@ -73,7 +73,7 @@ test("saved drafts need the current complete preview and test and bulk sends can
   app.use(campaignDraftRouter(pool, async () => audience, async (recipients, subject, _message, _link, _unused, options) => {
     if (recipients[0]?.email === "retry@example.com" && !pool.rejectedOnce) {
       pool.rejectedOnce = true;
-      options.reportProviderError({ statusCode: 401 });
+      options.reportProviderError({ statusCode: 400, providerDetail: "Sender is not verified" });
       return { attempted: 1, sent: 0, failed: 1 };
     }
     delivered.push({ recipients, subject });
@@ -119,7 +119,7 @@ test("saved drafts need the current complete preview and test and bulk sends can
   assert.match((await older.json()).error, /unconfirmed/);
   const rejected = await post("/1/test", { approvedRevision: 1, email: "retry@example.com" });
   assert.equal(rejected.status, 502);
-  assert.match((await rejected.json()).error, /HTTP 401/);
+  assert.match((await rejected.json()).error, /HTTP 400.*Sender is not verified/);
   assert.equal((await post("/1/test", { approvedRevision: 1, email: "retry@example.com" })).status, 200);
   assert.deepEqual(await fetch(base + "/audience").then((res) => res.json()), { count: 1 });
   const attempts = await Promise.all([post("/1/send", { approvedRevision: 1 }), post("/1/send", { approvedRevision: 1 })]);
