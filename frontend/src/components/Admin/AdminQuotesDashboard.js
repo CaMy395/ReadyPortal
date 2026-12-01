@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '../../apiConfig';
+import { isCancelledQuote } from '../../utils/quoteStatus';
 import RowActions from "../RowActions";
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -12,12 +13,15 @@ const isPendingQuote = (row) => String(row.status || '').trim().toLowerCase() ==
 const normalizeQuotePayment = (row) => {
   const total = Number(row.total_amount || 0);
   const pendingApproval = isPendingQuote(row);
+  const cancelled = isCancelledQuote(row.status);
   return {
     ...row,
     amount_paid: row.paid_in_full === true
       ? Math.max(total, Number(row.amount_paid || 0))
       : Number(row.amount_paid || 0) || (Array.isArray(row.payments) && row.payments.length ? 0 : Number(row.deposit_amount || 0)),
-    track_balance: total > 0,
+    status: cancelled ? 'Cancelled' : row.status,
+    track_balance: total > 0 && !cancelled,
+    cancelled,
     pending_approval: pendingApproval,
   };
 };
@@ -32,12 +36,14 @@ function ClientBalanceGroup({ group, changeQuote, updateQuote, deleteQuote, send
   const [open, setOpen] = useState(false);
   const tracked = group.records.filter((row) => row.track_balance);
   const total = tracked.reduce((sum, row) => sum + Number(row.total_amount || 0), 0);
-  const paid = tracked.reduce((sum, row) => sum + Number(row.amount_paid || 0), 0);
+  const paid = group.records.filter((row) => row.track_balance || row.cancelled)
+    .reduce((sum, row) => sum + Number(row.amount_paid || 0), 0);
   const balance = tracked.reduce((sum, row) => sum + balanceOf(row), 0);
   const hasBalance = balance > 0.005;
   const hasPendingApproval = group.records.some((row) => row.source === 'quote' && row.pending_approval);
   const quoteCount = group.records.filter((row) => row.source === 'quote').length;
   const bookingCount = group.records.length - quoteCount;
+  const allCancelled = group.records.every((row) => row.cancelled);
 
   return <article className={`quote-client-group ${open ? 'open' : ''} ${hasBalance ? 'outstanding' : 'settled'}`}>
     <button type="button" className="quote-client-summary" onClick={() => setOpen(!open)} aria-expanded={open}>
@@ -46,7 +52,7 @@ function ClientBalanceGroup({ group, changeQuote, updateQuote, deleteQuote, send
       <span className="quote-client-metric"><small>TOTAL</small><strong>{money(total)}</strong></span>
       <span className="quote-client-metric"><small>PAID</small><strong>{money(paid)}</strong></span>
       <span className={`quote-client-metric balance ${hasBalance ? 'due' : ''}`}><small>BALANCE</small><strong>{money(balance)}</strong></span>
-      <span className={`quote-status-pill ${hasPendingApproval ? 'pending' : hasBalance ? 'due' : 'paid'}`}>{hasPendingApproval ? 'Pending approval' : hasBalance ? 'Balance due' : tracked.length ? 'Settled' : 'Estimate only'}</span>
+      <span className={`quote-status-pill ${hasPendingApproval ? 'pending' : hasBalance ? 'due' : 'paid'}`}>{hasPendingApproval ? 'Pending approval' : hasBalance ? 'Balance due' : allCancelled ? 'Cancelled' : tracked.length ? 'Settled' : 'Estimate only'}</span>
     </button>
     {open && <div className="quote-detail-wrap"><table className="quote-detail-table"><thead><tr><th>Record</th><th>Event</th><th>Status</th><th>Add payment</th><th>Balance</th><th>Payment date</th><th>Paid</th><th>Actions</th></tr></thead><tbody>{group.records.map((row) => {
       const appointment = row.source === 'appointment';
@@ -193,7 +199,11 @@ export default function AdminQuotesDashboard() {
   const records = useMemo(() => [...quotes, ...appointments], [quotes, appointments]);
   const allGroups = useMemo(() => { const map = new Map(); records.forEach((row) => { const key = groupKey(row); if (!map.has(key)) map.set(key, []); map.get(key).push(row); }); return [...map.entries()].map(([key, rows]) => ({ key, client: rows.find((row) => row.client_name)?.client_name || 'Unknown client', records: rows.sort((a, b) => String(recordDate(b)).localeCompare(String(recordDate(a)))), balance: rows.reduce((sum, row) => sum + balanceOf(row), 0), latest: Math.max(...rows.map((row) => new Date(recordDate(row) || 0).getTime() || 0)) })); }, [records]);
   const groups = useMemo(() => { const search = query.trim().toLowerCase(); return allGroups.filter((group) => { const searchable = `${group.client} ${group.records.map((row) => `${row.quote_number || ''} ${row.title || ''} ${row.client_email || ''}`).join(' ')}`.toLowerCase(); if (search && !searchable.includes(search)) return false; if (balanceFilter === 'outstanding' && group.balance <= 0.005) return false; if (balanceFilter === 'paid' && group.balance > 0.005) return false; return true; }).sort((a, b) => sortBy === 'name' ? a.client.localeCompare(b.client) : sortBy === 'balance' ? b.balance - a.balance : b.latest - a.latest); }, [allGroups, query, balanceFilter, sortBy]);
-  const totals = useMemo(() => records.filter((row) => row.track_balance).reduce((sum, row) => ({ total: sum.total + Number(row.total_amount || 0), paid: sum.paid + Number(row.amount_paid || 0), balance: sum.balance + balanceOf(row) }), { total: 0, paid: 0, balance: 0 }), [records]);
+  const totals = useMemo(() => records.reduce((sum, row) => ({
+    total: sum.total + (row.track_balance ? Number(row.total_amount || 0) : 0),
+    paid: sum.paid + (row.track_balance || row.cancelled ? Number(row.amount_paid || 0) : 0),
+    balance: sum.balance + balanceOf(row),
+  }), { total: 0, paid: 0, balance: 0 }), [records]);
   const outstandingClients = allGroups.filter((group) => group.balance > 0.005).length;
   const pageCount = Math.max(1, Math.ceil(groups.length / pageSize));
   const visibleGroups = groups.slice((page - 1) * pageSize, page * pageSize);

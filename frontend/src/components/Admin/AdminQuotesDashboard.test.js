@@ -51,6 +51,31 @@ test('status save does not mark paid or create a payment', async () => {
   expect(writes).toHaveLength(1);
   expect(JSON.parse(writes[0][1].body)).toEqual({ status: 'Accepted' });
 });
+test('saved cancellation removes the balance and preserves collected payments', async () => {
+  let status = 'Accepted';
+  fetch.mockImplementation(async (url, options) => {
+    if (options?.method === 'PATCH') {
+      status = JSON.parse(options.body).status;
+      return ok({});
+    }
+    return ok(url.endsWith('/api/quotes') ? [{ ...quote, status, amount_paid: '125' }] : []);
+  });
+  render(<MemoryRouter><AdminQuotesDashboard /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: /New client/ }));
+  const row = screen.getByRole('row', { name: /Q-17/ });
+  fireEvent.change(within(row).getByRole('combobox'), { target: { value: 'Cancelled' } });
+  fireEvent.click(within(row).getByRole('button', { name: /Actions for/ }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Update' }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: /New client/ })).toBeNull());
+  fireEvent.change(screen.getByLabelText('Balance filter'), { target: { value: 'all' } });
+  const summary = await screen.findByRole('button', { name: /New client.*Cancelled/ });
+  expect(within(summary).getByText('$125.00')).toBeTruthy();
+  fireEvent.click(summary);
+  const cancelledRow = screen.getByRole('row', { name: /Q-17/ });
+  expect(within(cancelledRow).getByText('Not outstanding')).toBeTruthy();
+  expect(within(cancelledRow).getByRole('checkbox').checked).toBe(false);
+  expect(fetch.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false);
+});
 test('failed status save reports server error without submitting payment', async () => {
   const row = await openQuote();
   fetch.mockImplementation(async () => ({ ok: false, json: async () => ({ error: 'Status unavailable' }) }));

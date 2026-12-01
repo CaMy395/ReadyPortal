@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '../../apiConfig';
+import { isCancelledQuote } from '../../utils/quoteStatus';
 import RowActions from "../RowActions";
 // QuotesPreviewPage.js
 import React, { useEffect, useMemo, useState } from 'react';
@@ -145,7 +146,7 @@ const QuotesPreviewPage = () => {
   }, [quote]);
 
   const balance = useMemo(() => {
-    if (!quote) return '0.00';
+    if (!quote || isCancelledQuote(quote.status)) return '0.00';
 
     const dbBalance = quote.balance_due;
     if (dbBalance !== null && dbBalance !== undefined) {
@@ -155,9 +156,10 @@ const QuotesPreviewPage = () => {
     return Math.max(calculatedTotal - amountPaid, 0).toFixed(2);
   }, [quote, calculatedTotal, amountPaid]);
 
-  const isPaid = parseFloat(balance) <= 0;
+  const isPaid = !isCancelledQuote(quote?.status) && parseFloat(balance) <= 0;
 
   const editingBalance = useMemo(() => {
+    if (isCancelledQuote(editQuote?.status)) return '0.00';
     const paid = parseFloat(editQuote?.amount_paid || 0) || 0;
     return Math.max(editingCalculatedTotal - paid, 0).toFixed(2);
   }, [editingCalculatedTotal, editQuote]);
