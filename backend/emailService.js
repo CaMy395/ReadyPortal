@@ -1699,6 +1699,7 @@ const sendEmailCampaign = async (clients, subject, message, imageFile, unsubscri
       logEntry = `Email sent to ${client.email}`;
     } catch (error) {
       stats.failed++;
+      if (options.reportProviderError) options.reportProviderError(error);
       logEntry = `FAILED to send to ${client.email}`;
       console.error("Brevo campaign email:", error?.message || error);
     }

@@ -99,7 +99,12 @@ export default function CampaignDrafts() {
         setApproved(false);
         updateSaved({ ...draft, delivery: data, status: data.sent ? "sent" : "failed" });
       }
-      setFeedback({ error: data.failed > 0, text: `${data.sent} accepted by Brevo · ${data.failed} failed` });
+      setFeedback({
+        error: data.failed > 0,
+        text: action === "test"
+          ? (data.duplicate ? "Brevo already accepted this test. No second email was sent." : "Brevo accepted the test. Check the recipient inbox.")
+          : `${data.sent} accepted by Brevo · ${data.failed} failed`,
+      });
     });
   }
 

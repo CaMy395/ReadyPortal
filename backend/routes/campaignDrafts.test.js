@@ -7,13 +7,22 @@ import { avrcGrandReveal } from "../services/avrcGrandReveal.js";
 
 test("saved drafts need the current complete preview and test and bulk sends can each be claimed only once", async (t) => {
   const draft = { id: "1", revision: 1, status: "draft", content: { ...avrcGrandReveal } };
+  const attemptsByInbox = new Map([["older@example.com", null]]);
   const pool = {
-    async query(sql) {
+    async query(sql, params) {
+      if (sql.startsWith("SELECT outcome")) {
+        return { rows: attemptsByInbox.has(params[2]) ? [{ outcome: attemptsByInbox.get(params[2]) }] : [] };
+      }
       if (sql.startsWith("SELECT")) return { rows: [{ ...draft }] };
       if (sql.includes("INSERT INTO email_campaign_draft_tests")) {
-        const unclaimed = !this.testClaimed;
-        this.testClaimed = true;
+        const recipient = params[2];
+        const unclaimed = !attemptsByInbox.has(recipient) || attemptsByInbox.get(recipient) === "rejected";
+        if (unclaimed) attemptsByInbox.set(recipient, "submitting");
         return { rowCount: Number(unclaimed) };
+      }
+      if (sql.includes("UPDATE email_campaign_draft_tests")) {
+        attemptsByInbox.set(params[2], params[3]);
+        return { rowCount: 1 };
       }
       if (sql.includes("SET status='sending'")) {
         if (draft.status !== "draft") return { rowCount: 0 };
@@ -54,7 +63,12 @@ test("saved drafts need the current complete preview and test and bulk sends can
   });
   const app = express();
   app.use(express.json());
-  app.use(campaignDraftRouter(pool, async () => audience, async (recipients, subject) => {
+  app.use(campaignDraftRouter(pool, async () => audience, async (recipients, subject, _message, _link, _unused, options) => {
+    if (recipients[0]?.email === "retry@example.com" && !pool.rejectedOnce) {
+      pool.rejectedOnce = true;
+      options.reportProviderError({ statusCode: 401 });
+      return { attempted: 1, sent: 0, failed: 1 };
+    }
     delivered.push({ recipients, subject });
     return { attempted: recipients.length, sent: recipients.length, failed: 0 };
   }, () => "https://example.com/unsubscribe"));
@@ -76,12 +90,22 @@ test("saved drafts need the current complete preview and test and bulk sends can
   });
   assert.equal((await post("/1/test", { approvedRevision: 2, email: "owner@example.com" })).status, 409);
   assert.equal((await post("/1/test", { approvedRevision: 1, email: "owner@example.com" })).status, 200);
-  assert.equal((await post("/1/test", { approvedRevision: 1, email: "OWNER@example.com" })).status, 409);
+  const duplicate = await post("/1/test", { approvedRevision: 1, email: "OWNER@example.com" });
+  assert.equal(duplicate.status, 200);
+  assert.equal((await duplicate.json()).duplicate, true);
+  const older = await post("/1/test", { approvedRevision: 1, email: "older@example.com" });
+  assert.equal(older.status, 409);
+  assert.match((await older.json()).error, /unconfirmed/);
+  const rejected = await post("/1/test", { approvedRevision: 1, email: "retry@example.com" });
+  assert.equal(rejected.status, 502);
+  assert.match((await rejected.json()).error, /HTTP 401/);
+  assert.equal((await post("/1/test", { approvedRevision: 1, email: "retry@example.com" })).status, 200);
   assert.deepEqual(await fetch(base + "/audience").then((res) => res.json()), { count: 1 });
   const attempts = await Promise.all([post("/1/send", { approvedRevision: 1 }), post("/1/send", { approvedRevision: 1 })]);
   assert.deepEqual(attempts.map(({ status }) => status).sort(), [200, 409]);
   assert.deepEqual(delivered, [
     { recipients: [{ email: "owner@example.com" }], subject: `[TEST] ${draft.content.subject}` },
+    { recipients: [{ email: "retry@example.com" }], subject: `[TEST] ${draft.content.subject}` },
     { recipients: [{ email: "subscribed@example.com" }], subject: draft.content.subject },
   ]);
 });

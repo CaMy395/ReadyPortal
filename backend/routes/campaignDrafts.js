@@ -18,6 +18,9 @@ export async function ensureCampaignDraftSchema(pool) {
       recipient text NOT NULL,
       PRIMARY KEY (draft_id, revision, recipient)
     );
+    ALTER TABLE email_campaign_draft_tests
+      ADD COLUMN IF NOT EXISTS outcome text,
+      ADD COLUMN IF NOT EXISTS provider_status integer;
   `);
 }
 
@@ -162,9 +165,9 @@ export default function campaignDraftRouter(pool, getAudience, sendEmailCampaign
     return draft;
   }
 
-  const deliver = (clients, draft, subject) => sendEmailCampaign(
+  const deliver = (clients, draft, subject, reportProviderError) => sendEmailCampaign(
     clients, subject, draft.content.message, null, unsubscribeUrl,
-    { senderName: "Ready Bartending", render: (link) => renderDraft(draft.content, link) }
+    { senderName: "Ready Bartending", render: (link) => renderDraft(draft.content, link), reportProviderError }
   );
 
   router.post("/:id/test", route(async (req, res) => {
@@ -172,16 +175,63 @@ export default function campaignDraftRouter(pool, getAudience, sendEmailCampaign
     if (email.length > 254 || !isEmail(email)) return res.status(400).json({ error: "Enter one valid test email address." });
     const draft = await approvedDraft(req, res);
     if (!draft) return;
+    if (!process.env.BREVO_API_KEY || !(process.env.BREVO_FROM_EMAIL || process.env.BREVO_SENDER_EMAIL)) {
+      return res.status(503).json({ error: "Brevo email sending is not configured. No test was submitted." });
+    }
+    const params = [draft.id, draft.revision, email];
     const claim = await pool.query(
-      `INSERT INTO email_campaign_draft_tests (draft_id, revision, recipient)
-      SELECT id, revision, $3 FROM email_campaign_drafts
-      WHERE id=$1 AND revision=$2 AND status='draft'
-      ON CONFLICT DO NOTHING RETURNING draft_id`,
-      [draft.id, draft.revision, email]
+      `INSERT INTO email_campaign_draft_tests (draft_id, revision, recipient, outcome)
+       SELECT id, revision, $3, 'submitting' FROM email_campaign_drafts
+       WHERE id=$1 AND revision=$2 AND status='draft'
+       ON CONFLICT (draft_id, revision, recipient) DO UPDATE
+         SET outcome='submitting', provider_status=NULL
+         WHERE email_campaign_draft_tests.outcome='rejected'
+       RETURNING draft_id`, params
     );
-    if (!claim.rowCount) return res.status(409).json({ error: "This test was already requested for this revision, or the draft has changed." });
-    const stats = await deliver([{ email }], draft, `[TEST] ${draft.content.subject}`);
-    res.json(stats);
+    if (!claim.rowCount) {
+      const { rows } = await pool.query(
+        `SELECT outcome FROM email_campaign_draft_tests
+         WHERE draft_id=$1 AND revision=$2 AND recipient=$3`, params
+      );
+      if (!rows.length) return res.status(409).json({ error: "The draft changed. Open the current saved preview." });
+      if (rows[0].outcome === "accepted") {
+        return res.json({ outcome: "accepted", duplicate: true, attempted: 1, sent: 1, failed: 0 });
+      }
+      if (rows[0].outcome === "submitting") {
+        return res.status(409).json({ error: "A test request is already recorded and its result is pending. Check Brevo before retrying." });
+      }
+      return res.status(409).json({
+        error: "An earlier test request was recorded, but its result is unconfirmed. Check the test inbox or Brevo logs before sending another test.",
+      });
+    }
+
+    let outcome = "unconfirmed";
+    let providerStatus = null;
+    let stats;
+    try {
+      stats = await deliver([{ email }], draft, `[TEST] ${draft.content.subject}`, (error) => {
+        const status = Number(error?.statusCode || error?.response?.statusCode);
+        if (Number.isInteger(status) && status >= 400 && status < 500 && status !== 408 && status !== 409) {
+          providerStatus = status;
+        }
+      });
+      if (stats.sent === 1) outcome = "accepted";
+      else if (providerStatus) outcome = "rejected";
+    } catch (error) {
+      console.error("Campaign test result unconfirmed:", error.message);
+    }
+    await pool.query(
+      `UPDATE email_campaign_draft_tests SET outcome=$4, provider_status=$5
+       WHERE draft_id=$1 AND revision=$2 AND recipient=$3`,
+      [...params, outcome, providerStatus]
+    );
+    if (outcome === "accepted") return res.json({ ...stats, outcome });
+    if (outcome === "rejected") {
+      return res.status(502).json({
+        error: `Brevo rejected the test (HTTP ${providerStatus}). You can retry this inbox after correcting the issue.`,
+      });
+    }
+    res.status(502).json({ error: "Brevo acceptance could not be confirmed. Check Brevo logs before retrying." });
   }));
 
   router.post("/:id/send", route(async (req, res) => {
