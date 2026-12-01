@@ -4,7 +4,7 @@ import nodemailer from "nodemailer";
 import { appointmentMeetingHtml } from "./services/appointmentMeeting.js";
 import "dotenv/config";
 import path from "path";
-import brevo from "@getbrevo/brevo";
+import { submitBrevoEmail } from "./services/brevoEmail.js";
 import fs from "fs";
 import PDFDocument from "pdfkit";
 import QRCode from "qrcode";
@@ -1673,8 +1673,6 @@ const sendEmailCampaign = async (clients, subject, message, imageFile, unsubscri
   const senderEmail = process.env.BREVO_FROM_EMAIL || process.env.BREVO_SENDER_EMAIL;
   if (!apiKey || !senderEmail) throw new Error("Email provider is not configured.");
 
-  const apiInstance = new brevo.TransactionalEmailsApi();
-  apiInstance.setApiKey(brevo.TransactionalEmailsApiApiKeys.apiKey, apiKey);
   const logFile = path.join(process.cwd(), "campaign_log.txt");
   const safeMessage = message.replace(/&/g, "&amp;").replace(/</g, "&lt;")
     .replace(/>/g, "&gt;").replace(/\r?\n/g, "<br/>");
@@ -1687,7 +1685,7 @@ const sendEmailCampaign = async (clients, subject, message, imageFile, unsubscri
     const link = rawLink.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
     let logEntry;
     try {
-      await apiInstance.sendTransacEmail({
+      await submitBrevoEmail(apiKey, {
         sender: { name: options.senderName || process.env.BREVO_FROM_NAME || "Ready Bartending", email: senderEmail },
         to: [{ email: client.email, name: client.full_name || "" }],
         subject,
