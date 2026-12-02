@@ -140,7 +140,6 @@ wss.on('connection', (ws, req) => {
         return;
     }
 
-    console.log('WebSocket connection authenticated');
     ws.send('Connection authenticated');
 });
 
@@ -259,8 +258,6 @@ app.get("/google/oauth2callback", async (req, res) => {
     const { tokens } = await oAuth2Client.getToken(code);
 
     // IMPORTANT: refresh_token is what you store in env
-    console.log("✅ GOOGLE TOKENS:", tokens);
-    console.log("✅ GOOGLE REFRESH TOKEN:", tokens.refresh_token);
 
     res.send(
       "OAuth success. Check your server logs for the REFRESH TOKEN and set it as GOOGLE_REFRESH_TOKEN in your env."
@@ -1118,7 +1115,6 @@ setInterval(updateGigCoordinates, 5 * 60 * 1000); // every 5 minutes
 // Set the timezone for the pool connection
 pool.on('connect', async (client) => {
     await client.query("SET timezone = 'America/New_York'");
-    console.log('Timezone set to America/New_York for the connection');
 });
 
 // Test database connection
@@ -3583,7 +3579,6 @@ app.post("/api/events/finalize-order", async (req, res) => {
 
   try {
     await client.query("BEGIN");
-    console.log("🔎 finalize-order start", { event_order_id, square_order_id });
 
     const orderRes = await client.query(
       `
@@ -3608,7 +3603,6 @@ app.post("/api/events/finalize-order", async (req, res) => {
       [event_order_id]
     );
 
-    console.log("🔎 order lookup rowCount:", orderRes.rowCount);
 
     if (orderRes.rowCount === 0) {
       await client.query("ROLLBACK");
@@ -3616,13 +3610,6 @@ app.post("/api/events/finalize-order", async (req, res) => {
     }
 
     const order = orderRes.rows[0];
-    console.log("🔎 loaded order:", {
-      id: order.id,
-      payment_status: order.payment_status,
-      session_id: order.session_id,
-      attendee_count: order.attendee_count,
-      amount_paid: order.amount_paid,
-    });
 
     if (!["pending", "paid"].includes(order.payment_status)) {
       await client.query("ROLLBACK");
@@ -3641,7 +3628,6 @@ app.post("/api/events/finalize-order", async (req, res) => {
     // If already paid, do NOT exit immediately.
     // Backfill the profits row if it's missing.
     if (order.payment_status === "paid") {
-      console.log("ℹ️ order already marked paid, checking profits backfill...");
 
       const { rows: existingProfit } = await client.query(
         `
@@ -3709,7 +3695,6 @@ app.post("/api/events/finalize-order", async (req, res) => {
     }
 
     // 1) Mark paid
-    console.log("🔎 updating event_orders...");
     await client.query(
       `
       UPDATE event_orders
@@ -3723,7 +3708,6 @@ app.post("/api/events/finalize-order", async (req, res) => {
     );
 
     // 2) Increment tickets sold
-    console.log("🔎 updating event_sessions...");
     await client.query(
       `
       UPDATE event_sessions
@@ -3736,7 +3720,6 @@ app.post("/api/events/finalize-order", async (req, res) => {
     );
 
     // 3) Insert into profits once using external_id
-    console.log("🔎 checking profits...");
     const { rows: existingProfit } = await client.query(
       `
       SELECT id
@@ -3748,7 +3731,6 @@ app.post("/api/events/finalize-order", async (req, res) => {
     );
 
     if (existingProfit.length === 0) {
-      console.log("🔎 inserting into profits...");
       await client.query(
         `
         INSERT INTO profits (
@@ -3786,7 +3768,6 @@ app.post("/api/events/finalize-order", async (req, res) => {
     }
 
     await client.query("COMMIT");
-    console.log("✅ finalize-order committed");
 
     return res.status(200).json({
       success: true,
@@ -3938,13 +3919,6 @@ app.post('/api/send-quote-email', async (req, res) => {
       dbQuote.items = JSON.parse(dbQuote.items);
     }
 
-    console.log('QUOTE EMAIL DEBUG:', {
-      quote_id: dbQuote.id,
-      total_amount: dbQuote.total_amount,
-      amount_paid: dbQuote.amount_paid,
-      balance_due: dbQuote.balance_due,
-      payments: dbQuote.payments,
-    });
 
     await sendQuoteEmail(email, dbQuote);
 
@@ -5342,7 +5316,6 @@ async function sendNextDayAppointmentFeedbackRequests(limit = FEEDBACK_BATCH_LIM
 
   try {
     if (limit <= 0) {
-      console.log("✅ Appointment feedback cron skipped because batch limit was reached.");
       return 0;
     }
 
@@ -5398,7 +5371,6 @@ async function sendNextDayAppointmentFeedbackRequests(limit = FEEDBACK_BATCH_LIM
     );
 
     if (apptRes.rowCount === 0) {
-      console.log("✅ Appointment feedback cron: no appointments to send.");
       return 0;
     }
 
@@ -5454,7 +5426,6 @@ async function sendNextDayAppointmentFeedbackRequests(limit = FEEDBACK_BATCH_LIM
         }
 
         sentCount++;
-        console.log(`✅ Appointment feedback email sent: ${appt.id} -> ${appt.email}`);
 
         if (sentCount < apptRes.rowCount) {
           await wait(FEEDBACK_SEND_DELAY_MS);
@@ -7285,7 +7256,6 @@ app.get('/api/gigs/user-attendance', async (req, res) => {
     }
 
     try {
-        console.log(`Fetching user ID for username: ${username}`);
         const userResult = await pool.query('SELECT id FROM users WHERE username = $1', [username]);
         if (userResult.rowCount === 0) {
             console.error('User not found in the database.');
@@ -7294,7 +7264,6 @@ app.get('/api/gigs/user-attendance', async (req, res) => {
 
         const userId = userResult.rows[0].id;
 
-        console.log(`Fetching attendance data for user ID: ${userId}`);
         const attendanceResult = await pool.query(`
             SELECT 
                 a.*, 
@@ -7310,7 +7279,6 @@ app.get('/api/gigs/user-attendance', async (req, res) => {
         `, [userId]);
 
         if (attendanceResult.rowCount === 0) {
-            console.log('No attendance records found for this user.');
             return res.json([]);
         }
 
@@ -7320,7 +7288,6 @@ app.get('/api/gigs/user-attendance', async (req, res) => {
             record.gig_time = moment.utc(record.gig_time).tz('America/New_York').format('HH:mm:ss');
         });
 
-        console.log('Attendance records fetched successfully.');
         res.json(attendanceResult.rows);
     } catch (error) {
         console.error('Error fetching user attendance:', error);
@@ -8655,7 +8622,6 @@ app.post('/tasks', async (req, res) => {
         );
 
         const newTask = result.rows[0];
-        console.log("✅ New Task Created:", newTask);
 
         res.status(201).json(newTask);
     } catch (error) {
@@ -10112,87 +10078,6 @@ app.put('/api/announcements/:id', async (req, res) => {
   }
 });
 
-/*async function notifyNewTask(task) {
-    console.log("🔍 Full Task Object:", task); // Debugging - Ensure task data is correct
-
-    try {
-        if (!task || !task.category || !task.due_date) {
-            console.error("❌ Missing task fields:", task);
-            return;
-        }
-
-        const user = users[task.category]; // Get the assigned user
-
-        if (user) {
-            // Convert `due_date` from UTC to `America/New_York`
-            const formattedDueDate = moment.utc(task.due_date).tz('America/New_York').format('YYYY-MM-DD hh:mm A');
-
-            // Pass correct task values to sendTaskTextMessage
-            await sendTaskTextMessage({ 
-                phone: user.phone, 
-                carrier: user.carrier, 
-                task: task.text, 
-                due_date: formattedDueDate
-            });
-
-            console.log(`📩 New task notification sent to ${task.category} for task: ${task.text}`);
-        } else {
-            console.log(`⚠️ No user found for category: ${task.category}`);
-        }
-    } catch (error) {
-        console.error('❌ Error sending new task notification:', error);
-    }
-}
-
-// Function to check for upcoming tasks and send reminders
-async function checkAndSendTaskReminders() {
-    try {
-        const now = new Date();
-        const today = now.toISOString().split('T')[0]; // Format as YYYY-MM-DD
-        const tomorrow = new Date(now);
-        tomorrow.setDate(now.getDate() + 1);
-        const formattedTomorrow = tomorrow.toISOString().split('T')[0];
-
-        // Query tasks that are due today, tomorrow, OR overdue but not completed
-        const tasksResult = await pool.query(
-            `SELECT * FROM tasks 
-             WHERE (due_date <= $1 OR due_date = $2) 
-             AND completed = false`,
-            [today, formattedTomorrow]
-        );       
-
-        for (const task of tasksResult.rows) {
-            const user = users[task.category];
-
-            if (user) {
-                // Convert `due_date` to local time and format properly
-                const formattedDueDate = moment.utc(task.due_date).tz('America/New_York').format('YYYY-MM-DD hh:mm A');
-
-                // Customize message for overdue tasks
-                const isOverdue = new Date(task.due_date) < now;
-                const message = isOverdue
-                    ? `⏳ Overdue Task Reminder: "${task.text}" was due on ${formattedDueDate}. Please complete it as soon as possible!`
-                    : `🔔 Task Reminder: "${task.text}" is due on ${formattedDueDate}.`;
-
-                await sendTextMessage({ phone: user.phone, carrier: user.carrier, message });
-
-                console.log(`Reminder sent to ${task.category} for task: ${task.text} (Due: ${formattedDueDate})`);
-            }
-        }
-    } catch (error) {
-        console.error('Error sending task reminders:', error);
-    }
-}
-
-
-Schedule the function to run every day at 8 AM
-cron.schedule('0 9 * * *', () => {
-    console.log('Checking and sending task reminders...');
-    checkAndSendTaskReminders();
-}, {
-    timezone: "America/New_York"
-});*/
-
 // // PATCH endpoint to update task completion status
 app.patch('/tasks/:id', async (req, res) => {
     try {
@@ -10273,7 +10158,6 @@ const tasks = result.rows.map(task => ({
         : null
 }));
 
-console.log("📅 Sending Adjusted Tasks:", tasks);
 res.json(tasks);
 
     } catch (error) {
@@ -10307,7 +10191,6 @@ app.put('/tasks/:id', async (req, res) => {
 // DELETE endpoint to delete a task
 app.delete('/tasks/:id', async (req, res) => {
     const { id } = req.params;  // Get the task ID from the request parameters
-    console.log('Attempting to delete task with ID:', id);  // Log the ID for debugging
 
     try {
         // Query to delete the task
@@ -15430,7 +15313,6 @@ app.post('/api/admin-form-reads', async (req, res) => {
 app.post('/square-webhook-legacy', async (req, res) => {
     try {
         const event = req.body;
-        console.log("📢 Square Webhook Event Received:", event);
 
         // ✅ Extract Payment Details
         const paymentStatus = event.data.object.status;  // e.g., "COMPLETED"
@@ -15438,11 +15320,9 @@ app.post('/square-webhook-legacy', async (req, res) => {
         const amount = event.data.object.amount_money.amount / 100;  // Convert cents to dollars
         const email = event.data.object.buyer_email_address;  // Client email (if available)
 
-        console.log(`💰 Payment Update: ${email} - Amount: $${amount} - Status: ${paymentStatus}`);
 
         // ✅ Only process successful payments
         if (paymentStatus === "COMPLETED") {
-            console.log("✅ Payment is completed! Updating database...");
 
             // 1. ✅ Update the payments table to reflect the status
             await pool.query(
@@ -15668,7 +15548,6 @@ app.post('/appointments', async (req, res) => {
     if (requiresVenueConfirmation(req.body)) {
       return res.status(409).json({ error: 'Elegance Banquet Hall availability must be confirmed before booking.' });
     }
-    console.log("✅ Received appointment request:", req.body);
 
     const {
       title,
@@ -17894,11 +17773,9 @@ app.get('/schedule/availability', async (req, res) => {
 
 app.get('/admin-availability', async (req, res) => {
     try {
-        console.log("📥 Fetching all availability for admin...");
 
         const result = await pool.query("SELECT * FROM weekly_availability ORDER BY weekday, start_time");
 
-        console.log("✅ Sending Admin Availability Data:", result.rows);
         res.json(result.rows);
     } catch (error) {
         console.error("❌ Error fetching admin availability:", error);
@@ -17948,7 +17825,6 @@ app.delete('/admin-availability/:id', async (req, res) => {
 app.post("/availability", async (req, res) => {
     const { weekday, start_time, end_time, appointment_type } = req.body;
 
-    console.log("📥 Received request:", req.body); // Debugging log
 
     if (!weekday || !start_time || !end_time || !appointment_type) {
         return res.status(400).json({ error: "All fields are required." });
@@ -17961,7 +17837,6 @@ app.post("/availability", async (req, res) => {
             [weekday, start_time, end_time, appointment_type]
         );
 
-        console.log("✅ Successfully added:", result.rows[0]); // Debugging log
         res.status(201).json({ success: true, availability: result.rows[0] });
     } catch (error) {
         console.error("❌ Error adding availability:", error);
@@ -17974,7 +17849,6 @@ app.get('/availability', async (req, res) => {
       const { weekday, date } = req.query;
       const appointmentType = normalizeBookingType(req.query.appointmentType);
   
-      console.log(`📥 Fetching availability - Weekday: "${weekday}", Appointment Type: "${appointmentType}", Date: "${date}"`);
   
       if (!weekday || !appointmentType || !date) {
         return res.status(400).json({ error: "Weekday, appointmentType, and date are required." });
@@ -17993,7 +17867,6 @@ app.get('/availability', async (req, res) => {
         : [appointmentType.trim().toLowerCase()]]);
   
       if (availabilityResult.rowCount === 0) {
-        console.log("⚠️ No weekly availability found.");
         return res.json([]);
       }
   
@@ -18031,7 +17904,6 @@ app.get('/availability', async (req, res) => {
         return !overlaps; // Only keep slots that don't overlap
       });
   
-      console.log("✅ Final available slots:", filteredSlots);
       res.json(filteredSlots);
   
     } catch (error) {

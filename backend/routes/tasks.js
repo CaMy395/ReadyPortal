@@ -5,7 +5,6 @@ import pool from '../db.js'; // Ensure this points to your db connection file
 
 // Get all tasks
 router.get('/', async (req, res) => {
-    console.log('GET /tasks route hit');
     try {
         const result = await pool.query('SELECT * FROM tasks');
         res.json(result.rows);
