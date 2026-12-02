@@ -267,7 +267,7 @@ export default function campaignDraftRouter(pool, getAudience, sendEmailCampaign
     let providerDetail = "";
     let stats;
     try {
-      stats = await deliver([{ email }], draft, `[TEST] ${draft.content.subject}`, (error) => {
+      stats = await deliver([{ email, full_name: "Ready Bartending Test" }], draft, `[TEST] ${draft.content.subject}`, (error) => {
         const status = Number(error?.statusCode || error?.response?.statusCode);
         if (Number.isInteger(status) && status >= 400 && status < 500 && status !== 408 && status !== 409) {
           providerStatus = status;

@@ -1687,7 +1687,7 @@ const sendEmailCampaign = async (clients, subject, message, imageFile, unsubscri
     try {
       await submitBrevoEmail(apiKey, {
         sender: { name: options.senderName || process.env.BREVO_FROM_NAME || "Ready Bartending", email: senderEmail },
-        to: [{ email: client.email, name: client.full_name || "" }],
+        to: [{ email: client.email, name: client.full_name?.trim() || "Ready Bartending Client" }],
         subject,
         htmlContent: options.render ? options.render(rawLink) : `<div style="font-family:Arial,sans-serif"><p>${safeMessage}</p>
           <p><a href="${link}">Unsubscribe from marketing emails</a></p></div>`,

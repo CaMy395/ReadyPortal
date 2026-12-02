@@ -125,8 +125,8 @@ test("saved drafts need the current complete preview and test and bulk sends can
   const attempts = await Promise.all([post("/1/send", { approvedRevision: 1 }), post("/1/send", { approvedRevision: 1 })]);
   assert.deepEqual(attempts.map(({ status }) => status).sort(), [200, 409]);
   assert.deepEqual(delivered, [
-    { recipients: [{ email: "owner@example.com" }], subject: `[TEST] ${draft.content.subject}` },
-    { recipients: [{ email: "retry@example.com" }], subject: `[TEST] ${draft.content.subject}` },
+    { recipients: [{ email: "owner@example.com", full_name: "Ready Bartending Test" }], subject: `[TEST] ${draft.content.subject}` },
+    { recipients: [{ email: "retry@example.com", full_name: "Ready Bartending Test" }], subject: `[TEST] ${draft.content.subject}` },
     { recipients: [{ email: "subscribed@example.com" }], subject: draft.content.subject },
   ]);
 });
