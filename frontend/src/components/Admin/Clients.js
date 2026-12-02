@@ -1,5 +1,65 @@
 import RowActions from "../RowActions";
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { API_BASE_URL } from '../../apiConfig';
+
+function ClientPreferencesLink({ clientId }) {
+    const [link, setLink] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [status, setStatus] = useState('');
+    const pending = useRef(false);
+
+    async function copyLink() {
+        if (pending.current) return;
+        pending.current = true;
+        setBusy(true);
+        setStatus('');
+        try {
+            let url = link;
+            if (!url) {
+                const response = await fetch(`${API_BASE_URL}/admin/client-preferences-link`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ client_id: clientId, preferences_only: true }),
+                });
+                const data = await response.json();
+                if (!response.ok || !data.link) throw new Error(data.error || 'Could not create a preferences link.');
+                url = data.link;
+                setLink(url);
+            }
+            if (!navigator.clipboard?.writeText) {
+                setStatus('Select and copy the link below.');
+                return;
+            }
+            try {
+                await navigator.clipboard.writeText(url);
+                setStatus('Preferences link copied.');
+            } catch {
+                setStatus('Select and copy the link below.');
+            }
+        } catch (error) {
+            setStatus(error.message || 'Could not create a preferences link.');
+        } finally {
+            pending.current = false;
+            setBusy(false);
+        }
+    }
+
+    return (
+        <div className="client-history-accounting-note">
+            <button type="button" onClick={copyLink} disabled={busy}>
+                {busy ? 'Preparing link…' : 'Copy preferences link'}
+            </button>
+            {status && <p role="status">{status}</p>}
+            {link && (
+                <label>
+                    Private preferences link (expires in 90 days)
+                    <input type="url" value={link} readOnly onFocus={(event) => event.target.select()}
+                        style={{ display: 'block', width: '100%', maxWidth: 640 }} />
+                </label>
+            )}
+        </div>
+    );
+}
 
 const Clients = () => {
     const [clients, setClients] = useState([]);
@@ -16,7 +76,7 @@ const Clients = () => {
     // Fetch clients from the API
     const fetchClients = async () => {
         try {
-            const response = await fetch(`${process.env.REACT_APP_API_URL}/api/clients`);
+            const response = await fetch(`${API_BASE_URL}/api/clients`);
             if (response.ok) {
                 const data = await response.json();
                 setClients(data);
@@ -37,7 +97,7 @@ const Clients = () => {
     
     const fetchClientHistory = async (clientId) => {
         try {
-            const response = await fetch(`${process.env.REACT_APP_API_URL}/api/client-history/${clientId}`);
+            const response = await fetch(`${API_BASE_URL}/api/client-history/${clientId}`);
             const data = await response.json();
             if (!response.ok) throw new Error(data.error || 'Failed to load client details');
 
@@ -102,8 +162,8 @@ const Clients = () => {
     
         const isEditing = !!editClient;
         const url = isEditing
-            ? `${process.env.REACT_APP_API_URL || "http://localhost:3001"}/api/clients/${editClient.id}`
-            : `${process.env.REACT_APP_API_URL || "http://localhost:3001"}/api/clients`;
+            ? `${API_BASE_URL}/api/clients/${editClient.id}`
+            : `${API_BASE_URL}/api/clients`;
     
         const method = isEditing ? "PATCH" : "POST";
     
@@ -142,7 +202,7 @@ const Clients = () => {
         if (!window.confirm("Are you sure you want to delete this client?")) return;
 
         try {
-            const response = await fetch(`${process.env.REACT_APP_API_URL}/api/clients/${id}`, {
+            const response = await fetch(`${API_BASE_URL}/api/clients/${id}`, {
                 method: 'DELETE',
             });
 
@@ -303,8 +363,12 @@ const Clients = () => {
                                     <p><strong>Client ID:</strong> {clientHistory.client.id}</p>
                                     <p><strong>Email:</strong> {clientHistory.client.email || 'Not recorded'}</p>
                                     <p><strong>Phone:</strong> {clientHistory.client.phone || 'Not recorded'}</p>
-                                    <p><strong>SMS consent:</strong> {clientHistory.client.sms_opt_in ? 'Opted in' : 'Not opted in'}</p>
+                                    <p><strong>General SMS consent:</strong> {clientHistory.client.sms_opt_in ? 'Opted in' : 'Not opted in'}</p>
+                                    <p><strong>Marketing emails:</strong> {clientHistory.client.email_campaign_opt_in ? 'Opted in' : 'Not opted in'}</p>
+                                    <p><strong>Marketing texts:</strong> {clientHistory.client.sms_campaign_opt_in ? 'Opted in' : 'Not opted in'}</p>
                                 </div>
+
+                                <ClientPreferencesLink key={clientHistory.client.id} clientId={clientHistory.client.id} />
 
                                 <div className="client-history-summary">
                                     <div><span>Total received</span><strong>{formatMoney(clientHistory.summary.totalReceived)}</strong><small>Quote + standalone payments</small></div>

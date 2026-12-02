@@ -13388,8 +13388,9 @@ app.get('/api/client-history/:clientId', async (req, res) => {
     }
 
     try {
+        await ensureCampaignConsent();
         const clientResult = await pool.query(
-            `SELECT id, full_name, email, phone, sms_opt_in
+            `SELECT id, full_name, email, phone, sms_opt_in, email_campaign_opt_in, sms_campaign_opt_in
                FROM clients
               WHERE id = $1`,
             [clientId]
@@ -13400,6 +13401,8 @@ app.get('/api/client-history/:clientId', async (req, res) => {
         }
 
         const client = clientResult.rows[0];
+        const phone = normalizePhone(client.phone);
+        client.sms_campaign_opt_in = Boolean(client.sms_opt_in && phone && phone === client.sms_campaign_opt_in);
 
         const gigsResult = await pool.query(
             `SELECT id, client, client_email, event_type, date, time, duration,
@@ -13565,23 +13568,70 @@ app.post("/api/clients/sms-consent", async (req, res) => {
 
 
 app.post("/admin/client-preferences-link", async (req, res) => {
-  const { client_id } = req.body;
-  if (!client_id) return res.status(400).json({ error: "client_id required" });
+  const rawId = req.body?.client_id;
+  const clientId = /^(?:[1-9]\d*)$/.test(String(rawId)) ? Number(rawId) : NaN;
+  if (!Number.isInteger(clientId) || clientId > 2147483647) {
+    return res.status(400).json({ error: "Choose a valid client." });
+  }
 
+  const preferencesOnly = req.body?.preferences_only === true;
   const token = crypto.randomBytes(32).toString("hex");
-  const expiresAt = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000); // 90 days
+  const expiresAt = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000);
 
-  await pool.query(
-    `INSERT INTO client_magic_links (client_id, token, purpose, expires_at)
-     VALUES ($1, $2, 'preferences', $3)`,
-    [client_id, token, expiresAt]
-  );
+  try {
+    const result = await pool.query(
+      `INSERT INTO client_magic_links (client_id, token, purpose, expires_at)
+       SELECT id, $2, $3, $4 FROM clients WHERE id=$1 RETURNING client_id`,
+      [clientId, token, preferencesOnly ? "communication" : "preferences", expiresAt.toISOString()]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: "Client not found." });
 
-  const baseUrl = process.env.PUBLIC_SITE_URL ||
-    (process.env.NODE_ENV === "production" ? "https://ready-bartending-gigs-portal.onrender.com" : "http://localhost:3000");
-  const link = `${baseUrl.replace(/\/$/, "")}/client/preferences?token=${token}`;
+    const baseUrl = process.env.PUBLIC_SITE_URL ||
+      (process.env.NODE_ENV === "production" ? "https://ready-bartending-gigs-portal.onrender.com" : "http://localhost:3000");
+    const page = preferencesOnly ? "/client/communication-preferences" : "/client/preferences";
+    const link = `${baseUrl.replace(/\/$/, "")}${page}${preferencesOnly ? "#" : "?"}token=${token}`;
 
-  res.json({ success: true, link, expires_at: expiresAt.toISOString() });
+    res.set("Cache-Control", "no-store");
+    res.json({ success: true, link, expires_at: expiresAt.toISOString() });
+  } catch (error) {
+    console.error("Client preferences link:", error.code || error.name);
+    res.status(500).json({ error: "Could not create a preferences link." });
+  }
+});
+
+app.get("/client/communication-preferences", (_req, res, next) => {
+  res.set("Referrer-Policy", "no-referrer");
+  next();
+});
+
+app.post("/api/client-communication-preferences", async (req, res) => {
+  const { token } = req.body || {};
+  res.set("Cache-Control", "no-store");
+  if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) {
+    return res.status(400).json({ error: "A valid preferences link is required." });
+  }
+
+  try {
+    await ensureCampaignConsent();
+    const { rows: [client] } = await pool.query(
+      `SELECT c.phone, c.email, c.sms_opt_in, c.sms_campaign_opt_in, c.email_campaign_opt_in
+       FROM client_magic_links t JOIN clients c ON c.id=t.client_id
+       WHERE t.token=$1 AND t.purpose='communication' AND t.expires_at > NOW()`,
+      [token]
+    );
+    if (!client) return res.status(404).json({ error: "This link is invalid or expired." });
+    const phone = normalizePhone(client.phone);
+    res.json({ client: {
+      sms_opt_in: client.sms_opt_in === true,
+      sms_campaign_opt_in: Boolean(phone && phone === client.sms_campaign_opt_in),
+      email_campaign_opt_in: client.email_campaign_opt_in === true,
+      has_phone: Boolean(phone),
+      has_email: Boolean(client.email?.trim()),
+    } });
+  } catch (error) {
+    console.error("Client communication preferences:", error.code || error.name);
+    res.status(500).json({ error: "Could not load communication preferences." });
+  }
 });
 
 app.get("/client/preferences", async (req, res, next) => {
@@ -13618,15 +13668,15 @@ app.patch("/client/preferences", async (req, res) => {
   const { token, sms_opt_in, email_campaign_opt_in } = req.body;
   const changeSms = typeof sms_opt_in === "boolean";
   const changeEmail = typeof email_campaign_opt_in === "boolean";
-  if (!token || changeSms === changeEmail) {
+  if (typeof token !== "string" || !token || changeSms === changeEmail) {
     return res.status(400).json({ error: "Token and one communication preference are required." });
   }
 
   try {
     const result = await pool.query(
-      `SELECT t.client_id, t.expires_at, c.phone, c.email
+      `SELECT t.client_id, t.expires_at, t.purpose, c.phone, c.email
        FROM client_magic_links t JOIN clients c ON c.id = t.client_id
-       WHERE t.token = $1 AND t.purpose = 'preferences'`,
+       WHERE t.token = $1 AND t.purpose IN ('preferences', 'communication')`,
       [token]
     );
     const link = result.rows[0];
@@ -13653,13 +13703,14 @@ app.patch("/client/preferences", async (req, res) => {
     }
     await ensureCampaignConsent();
     await pool.query(
-      `UPDATE clients SET sms_opt_in = $1, sms_campaign_opt_in = $3,
+      `UPDATE clients SET sms_opt_in = CASE WHEN $4 AND NOT $1 THEN sms_opt_in ELSE $1 END,
+         sms_campaign_opt_in = $3,
          sms_opt_in_at = CASE WHEN $1 THEN NOW() ELSE sms_opt_in_at END,
-         sms_opt_out_at = CASE WHEN NOT $1 THEN NOW() ELSE sms_opt_out_at END,
+         sms_opt_out_at = CASE WHEN NOT $1 AND NOT $4 THEN NOW() ELSE sms_opt_out_at END,
          sms_opt_source = 'magic_link',
          sms_opt_updated_at = NOW()
        WHERE id = $2`,
-      [sms_opt_in, link.client_id, sms_opt_in ? phone : null]
+      [sms_opt_in, link.client_id, sms_opt_in ? phone : null, link.purpose === "communication"]
     );
     return res.json({ success: true, sms_opt_in });
   } catch (error) {
