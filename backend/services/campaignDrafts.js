@@ -54,9 +54,13 @@ export function renderDraft(draft, unsubscribeLink) {
     ? `<img src="${escapeHtml(draft.imageUrl)}" alt="${escapeHtml(draft.imageAlt)}" width="598" style="display:block;width:100%;max-width:598px;height:auto;border:0">`
     : '<div style="padding:32px 16px;color:#efd5a2;font:16px Arial,sans-serif">Header image pending</div>';
   const buttonLabel = escapeHtml(draft.ctaLabel);
-  const buttonStyle = "display:inline-block;padding:13px 20px;background:#ecd09b;color:#2f101b;border-radius:5px;font:bold 16px/1.4 Arial,sans-serif;text-decoration:none;mso-padding-alt:0";
+  const buttonStyle = "display:block;padding:13px 20px;background:#ecd09b;color:#2f101b;border-radius:5px;font:bold 16px/1.4 Arial,sans-serif;text-decoration:none;mso-padding-alt:0";
+  const buttonUrl = escapeHtml(draft.ctaUrl);
   const button = draft.ctaLabel
-    ? `<table role="presentation" cellspacing="0" cellpadding="0" align="center" style="margin:22px auto"><tr><td align="center" bgcolor="#ecd09b" style="border-radius:5px;mso-padding-alt:13px 20px">${draft.ctaUrl ? `<a href="${escapeHtml(draft.ctaUrl)}" style="${buttonStyle}">${buttonLabel}</a>` : `<span style="${buttonStyle}">${buttonLabel}</span>`}</td></tr></table>`
+    ? `<table role="presentation" cellspacing="0" cellpadding="0" align="center" style="margin:22px auto 10px"><tr><td align="center" bgcolor="#ecd09b" style="border-radius:5px;mso-padding-alt:13px 20px">${buttonUrl ? `<a href="${buttonUrl}" style="${buttonStyle}">${buttonLabel}</a>` : `<span style="${buttonStyle}">${buttonLabel}</span>`}</td></tr></table>`
+    : "";
+  const directLink = button && buttonUrl
+    ? `<p style="margin:0 0 22px;color:#efd5a2;text-align:center;font:14px/1.45 Arial,sans-serif;overflow-wrap:anywhere;word-break:break-word">If the button doesn&rsquo;t open, copy this address into your browser:<br><span>${buttonUrl}</span></p>`
     : "";
   const paragraphs = draft.message.split(/\r?\n\s*\r?\n/);
   const paragraph = (value) => {
@@ -64,7 +68,7 @@ export function renderDraft(draft, unsubscribeLink) {
     return `<p style="margin:0 0 16px;color:#f8ebda">${text}</p>`;
   };
   const content = paragraphs.map(paragraph);
-  content.splice(Math.min(3, content.length), 0, button);
+  content.splice(Math.min(3, content.length), 0, button, directLink);
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(draft.subject)}</title><style>@media only screen and (max-width:520px){.copy{padding:26px 20px!important}.headline{font-size:31px!important}}</style></head>
 <body style="margin:0;background:#100d0e;color:#f8ebda">
