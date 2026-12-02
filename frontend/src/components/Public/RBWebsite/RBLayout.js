@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { FaGoogle, FaInstagram, FaFacebook, FaYoutube, FaBars, FaTimes } from "react-icons/fa";
 import "../../../RB.css";
 import DiscoveryDetails from "./DiscoveryDetails";
+import MonthlySpecialSignup, { showMonthlySpecial } from "./MonthlySpecialSignup";
 
 const RBLayout = ({ children }) => {
+  const { pathname } = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [openDropdown, setOpenDropdown] = useState(null);
 
@@ -207,6 +209,8 @@ const RBLayout = ({ children }) => {
         {children}
         <DiscoveryDetails />
       </div>
+
+      {showMonthlySpecial(pathname) && <MonthlySpecialSignup />}
 
       <div className="gold-divider"></div>
 

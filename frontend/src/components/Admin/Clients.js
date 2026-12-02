@@ -333,12 +333,12 @@ const Clients = () => {
                                             padding: 0,
                                         }}
                                     >
-                                        {client.full_name}
+                                        {client.full_name || client.email || 'Client'}
                                     </button>
                                 </td>
                                 <td>{client.email}</td>
                                 <td>{client.phone}</td>
-                                <td><RowActions label={`Actions for ${client.full_name}`}>
+                                <td><RowActions label={`Actions for ${client.full_name || client.email || 'client'}`}>
                                     <button onClick={() => handleEdit(client)}>Edit</button>
                                     <button onClick={() => handleDelete(client.id)}>Delete</button>
                                 </RowActions></td>
@@ -357,7 +357,7 @@ const Clients = () => {
                         <div className="modal-overlay" onClick={closeModal}>
                             <div className="modal-content" onClick={(e) => e.stopPropagation()}>
                                 <button className="modal-close" onClick={closeModal}>X</button>
-                                <h2>{clientHistory.client.full_name} - History</h2>
+                                <h2>{clientHistory.client.full_name || clientHistory.client.email || 'Client'} - History</h2>
 
                                 <div className="client-history-contact">
                                     <p><strong>Client ID:</strong> {clientHistory.client.id}</p>

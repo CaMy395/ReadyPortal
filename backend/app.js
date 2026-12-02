@@ -13852,13 +13852,63 @@ function ensureCampaignConsent() {
   campaignConsentSchema ||= pool.query(
     `ALTER TABLE clients
        ADD COLUMN IF NOT EXISTS email_campaign_opt_in boolean NOT NULL DEFAULT false,
-       ADD COLUMN IF NOT EXISTS sms_campaign_opt_in text`
+       ADD COLUMN IF NOT EXISTS sms_campaign_opt_in text,
+       ADD COLUMN IF NOT EXISTS email_opt_in_at timestamptz`
   ).catch(error => {
     campaignConsentSchema = undefined;
     throw error;
   });
   return campaignConsentSchema;
 }
+
+const marketingSignupAttempts = new Map();
+app.post("/api/email-marketing-signup", async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+  if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+      req.body?.emailMarketingOptIn !== true) {
+    return res.status(400).json({ error: "Enter your email and check the box to sign up." });
+  }
+
+  const now = Date.now();
+  if (marketingSignupAttempts.size >= 1000) {
+    for (const [address, attempt] of marketingSignupAttempts) {
+      if (attempt.resetAt <= now) marketingSignupAttempts.delete(address);
+    }
+  }
+  const address = String(req.headers["x-forwarded-for"] || req.ip).split(",").pop().trim();
+  const previous = marketingSignupAttempts.get(address);
+  const attempt = previous && previous.resetAt > now ? previous : { count: 0, resetAt: now + 60000 };
+  if (attempt.count >= 15 || (!previous && marketingSignupAttempts.size >= 10000)) {
+    return res.status(429).json({ error: "Too many signup attempts. Please try again in a minute." });
+  }
+  attempt.count += 1;
+  marketingSignupAttempts.set(address, attempt);
+
+  try {
+    await ensureCampaignConsent();
+    await pool.query(
+      `WITH existing AS (
+         UPDATE clients
+         SET email_campaign_opt_in = true,
+             email_opt_in_at = CASE WHEN email_campaign_opt_in AND email_opt_in_at IS NOT NULL
+                                    THEN email_opt_in_at ELSE NOW() END
+         WHERE LOWER(TRIM(email)) = $1 RETURNING id
+       )
+       INSERT INTO clients (full_name, email, phone, email_campaign_opt_in, email_opt_in_at)
+       SELECT '', $1, 'N/A', true, NOW() WHERE NOT EXISTS (SELECT 1 FROM existing)
+       ON CONFLICT (email) DO UPDATE
+       SET email_campaign_opt_in = true,
+           email_opt_in_at = CASE WHEN clients.email_campaign_opt_in AND clients.email_opt_in_at IS NOT NULL
+                                  THEN clients.email_opt_in_at ELSE NOW() END`,
+      [email]
+    );
+    res.json({ ok: true });
+  } catch (error) {
+    console.error("Email marketing signup:", error.code || error.name);
+    res.status(500).json({ error: "Could not save your signup. Please try again." });
+  }
+});
 
 async function campaignAudience(channel) {
   await ensureCampaignConsent();
