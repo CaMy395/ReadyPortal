@@ -232,6 +232,7 @@ const RBLayout = ({ children }) => {
         <div className="footer-links">
           <a href="/rb/home">Home</a> |
           <a href="/rb/event-staffing-packages">Book an Event</a> |
+          <Link to="/rb/email-signup">Email Signup</Link> |
           <a href="/rb/privacy-policy">Privacy Policy</a> |
           <a href="/rb/connect">Contact</a>
         </div>

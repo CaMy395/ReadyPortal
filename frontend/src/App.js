@@ -29,6 +29,7 @@ import VerifyCertificate from "./components/Public/VerifyCertificate";
 // RB Website Pages
 import Homepage from "./components/Public/RBWebsite/Homepage";
 import RBLayout from "./components/Public/RBWebsite/RBLayout";
+import { MarketingSignupPage } from "./components/Public/RBWebsite/MonthlySpecialSignup";
 import EventPackages from "./components/Public/RBWebsite/EventPackages";
 import BartendersCC from "./components/Public/RBWebsite/BartendersCC";
 import CraftsNCocktails from "./components/Public/RBWebsite/CraftsNCocktails";
@@ -161,6 +162,7 @@ const App = () => {
               <RBLayout>
                 <Routes>
                   <Route path="home" element={<Homepage />} />
+                  <Route path="email-signup" element={<MarketingSignupPage />} />
                   <Route path="event-staffing-packages" element={<EventPackages />} />
                   <Route path="how-to-be-a-bartender" element={<BartendersCC />} />
                   <Route path="crafts-cocktails" element={<CraftsNCocktails />} />

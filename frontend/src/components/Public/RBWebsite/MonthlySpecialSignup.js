@@ -26,32 +26,12 @@ function remember(key) {
   try { localStorage.setItem(key, "yes"); } catch {}
 }
 
-export default function MonthlySpecialSignup() {
-  const dialog = useRef(null);
+function MarketingSignupForm({ onDone }) {
   const [email, setEmail] = useState("");
   const [permission, setPermission] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [subscribed, setSubscribed] = useState(false);
-  const [visible, setVisible] = useState(false);
-
-  useEffect(() => {
-    if (remembered(promotionKey) || remembered(signupKey)) return undefined;
-    const timer = window.setTimeout(() => {
-      if (!remembered(promotionKey) && !remembered(signupKey)) setVisible(true);
-    }, 4000);
-    return () => window.clearTimeout(timer);
-  }, []);
-
-  useEffect(() => {
-    if (visible && !dialog.current.open) dialog.current.showModal();
-  }, [visible]);
-
-  function dismiss() {
-    remember(promotionKey);
-    dialog.current?.close();
-    setVisible(false);
-  }
 
   async function subscribe(event) {
     event.preventDefault();
@@ -76,6 +56,65 @@ export default function MonthlySpecialSignup() {
     }
   }
 
+  return (
+    subscribed ? (
+      <>
+        <p role="status">You’re signed up for Ready Bartending emails.</p>
+        {onDone && <button type="button" className="monthly-special-submit" onClick={onDone}>Done</button>}
+      </>
+    ) : (
+      <form onSubmit={subscribe}>
+        <label className="monthly-special-email">Email address
+          <input type="email" autoComplete="email" maxLength={254} required value={email}
+            onChange={(event) => setEmail(event.target.value)} />
+        </label>
+        <label className="monthly-special-consent">
+          <input type="checkbox" checked={permission} required onChange={(event) => setPermission(event.target.checked)} />
+          <span>Email me Ready Bartending news and special offers. I can unsubscribe anytime.</span>
+        </label>
+        <button type="submit" className="monthly-special-submit" disabled={busy || !permission}>
+          {busy ? "Saving…" : "Sign up for emails"}
+        </button>
+        {message && <p role="alert">{message}</p>}
+      </form>
+    )
+  );
+}
+
+export function MarketingSignupPage() {
+  return (
+    <section className="monthly-special monthly-special-signup" aria-labelledby="marketing-signup-title">
+      <div className="monthly-special-details">
+        <h1 id="marketing-signup-title">Get Ready Bartending emails</h1>
+        <p>Sign up for monthly specials, event news, and seasonal offers.</p>
+        <MarketingSignupForm />
+      </div>
+    </section>
+  );
+}
+
+export default function MonthlySpecialSignup() {
+  const dialog = useRef(null);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    if (remembered(promotionKey) || remembered(signupKey)) return undefined;
+    const timer = window.setTimeout(() => {
+      if (!remembered(promotionKey) && !remembered(signupKey)) setVisible(true);
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (visible && !dialog.current.open) dialog.current.showModal();
+  }, [visible]);
+
+  function dismiss() {
+    remember(promotionKey);
+    dialog.current?.close();
+    setVisible(false);
+  }
+
   if (!visible) return null;
   return (
     <dialog ref={dialog} className="monthly-special" aria-labelledby="monthly-special-title"
@@ -88,27 +127,7 @@ export default function MonthlySpecialSignup() {
           <h2 id="monthly-special-title">A Very Ready Christmas</h2>
           <p>Open a new Advent door each morning at 10 a.m. Eastern through December 31 for festive cocktails, surprises, and special offers.</p>
           <a className="monthly-special-reel" href="https://www.instagram.com/reel/DgaPFtiRhCt/" onClick={dismiss}>Watch the Grand Reveal</a>
-          {subscribed ? (
-            <>
-              <p role="status">You’re signed up for Ready Bartending emails.</p>
-              <button type="button" className="monthly-special-submit" onClick={dismiss}>Done</button>
-            </>
-          ) : (
-            <form onSubmit={subscribe}>
-              <label className="monthly-special-email">Email address
-                <input type="email" autoComplete="email" maxLength={254} required value={email}
-                  onChange={(event) => setEmail(event.target.value)} />
-              </label>
-              <label className="monthly-special-consent">
-                <input type="checkbox" checked={permission} required onChange={(event) => setPermission(event.target.checked)} />
-                <span>Email me Ready Bartending news and special offers. I can unsubscribe anytime.</span>
-              </label>
-              <button type="submit" className="monthly-special-submit" disabled={busy || !permission}>
-                {busy ? "Saving…" : "Sign up for emails"}
-              </button>
-              {message && <p role="alert">{message}</p>}
-            </form>
-          )}
+          <MarketingSignupForm onDone={dismiss} />
         </div>
       </div>
     </dialog>

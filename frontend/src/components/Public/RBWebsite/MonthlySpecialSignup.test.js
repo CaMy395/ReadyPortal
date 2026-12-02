@@ -1,6 +1,6 @@
 import React from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import MonthlySpecialSignup, { showMonthlySpecial } from "./MonthlySpecialSignup";
+import MonthlySpecialSignup, { MarketingSignupPage, showMonthlySpecial } from "./MonthlySpecialSignup";
 
 const realFetch = global.fetch;
 
@@ -58,4 +58,12 @@ test("requires explicit email consent and remembers a completed signup", async (
   render(<MonthlySpecialSignup />);
   act(() => jest.advanceTimersByTime(10000));
   expect(screen.queryByText("A Very Ready Christmas")).toBeNull();
+});
+
+test("the shareable page shows the same consent form immediately after a popup dismissal", () => {
+  localStorage.setItem("ready:monthly-special:2026-12", "yes");
+  render(<MarketingSignupPage />);
+  expect(screen.getByRole("heading", { name: "Get Ready Bartending emails" })).toBeTruthy();
+  expect(screen.getByLabelText("Email address")).toBeTruthy();
+  expect(screen.getByRole("checkbox").checked).toBe(false);
 });
