@@ -6,6 +6,7 @@ const realFetch = global.fetch;
 
 beforeEach(() => {
   localStorage.clear();
+  sessionStorage.clear();
   jest.useFakeTimers();
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
@@ -28,7 +29,7 @@ test("December lounge pages are eligible in Eastern time and inquiry and payment
   }
 });
 
-test("opens after four seconds and stays dismissed on a return visit", () => {
+test("opens after four seconds and ordinary closing only lasts for the visit", () => {
   const opened = render(<MonthlySpecialSignup />);
   act(() => jest.advanceTimersByTime(3999));
   expect(screen.queryByText("A Very Ready Christmas")).toBeNull();
@@ -36,9 +37,28 @@ test("opens after four seconds and stays dismissed on a return visit", () => {
   fireEvent.click(screen.getByRole("button", { name: "Close monthly special" }));
   opened.unmount();
 
+  const sameVisit = render(<MonthlySpecialSignup />);
+  act(() => jest.advanceTimersByTime(10000));
+  expect(screen.queryByText("A Very Ready Christmas")).toBeNull();
+  sameVisit.unmount();
+
+  sessionStorage.clear();
+  render(<MonthlySpecialSignup />);
+  act(() => jest.advanceTimersByTime(4000));
+  expect(screen.queryByText("A Very Ready Christmas")).not.toBeNull();
+});
+
+test("the explicit hide button persists across visits without signing up", () => {
+  const opened = render(<MonthlySpecialSignup />);
+  act(() => jest.advanceTimersByTime(4000));
+  fireEvent.click(screen.getByRole("button", { name: "Don’t show me again" }));
+  opened.unmount();
+
+  sessionStorage.clear();
   render(<MonthlySpecialSignup />);
   act(() => jest.advanceTimersByTime(10000));
   expect(screen.queryByText("A Very Ready Christmas")).toBeNull();
+  expect(localStorage.getItem("ready:marketing-email-signed-up")).toBeNull();
 });
 
 test("requires explicit email consent and remembers a completed signup", async () => {
@@ -61,7 +81,7 @@ test("requires explicit email consent and remembers a completed signup", async (
 });
 
 test("the shareable page shows the same consent form immediately after a popup dismissal", () => {
-  localStorage.setItem("ready:monthly-special:2026-12", "yes");
+  localStorage.setItem("ready:monthly-special-hide", "yes");
   render(<MarketingSignupPage />);
   expect(screen.getByRole("heading", { name: "Get Ready Bartending emails" })).toBeTruthy();
   expect(screen.getByLabelText("Email address")).toBeTruthy();

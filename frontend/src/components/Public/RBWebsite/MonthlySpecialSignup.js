@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from "react";
 import { API_BASE_URL } from "../../../apiConfig";
 import "./MonthlySpecialSignup.css";
 
-const promotionKey = "ready:monthly-special:2026-12";
+const visitKey = "ready:monthly-special-closed-this-visit";
+const hideKey = "ready:monthly-special-hide";
 const signupKey = "ready:marketing-email-signed-up";
 const landingPages = new Set([
   "/rb/home", "/rb/event-staffing-packages", "/rb/crafts-cocktails",
@@ -17,13 +18,17 @@ export function showMonthlySpecial(pathname, now = new Date()) {
   return month === "12/2026" && landingPages.has(pathname.replace(/\/$/, ""));
 }
 
-function remembered(key) {
-  try { return localStorage.getItem(key) === "yes"; }
+function remembered(key, visitOnly = false) {
+  try { return (visitOnly ? sessionStorage : localStorage).getItem(key) === "yes"; }
   catch { return false; }
 }
 
-function remember(key) {
-  try { localStorage.setItem(key, "yes"); } catch {}
+function remember(key, visitOnly = false) {
+  try { (visitOnly ? sessionStorage : localStorage).setItem(key, "yes"); } catch {}
+}
+
+function popupHidden() {
+  return remembered(signupKey) || remembered(hideKey) || remembered(visitKey, true);
 }
 
 function MarketingSignupForm({ onDone }) {
@@ -47,7 +52,6 @@ function MarketingSignupForm({ onDone }) {
       const data = await response.json();
       if (!response.ok || !data.ok) throw new Error(data.error || "Could not save your signup.");
       remember(signupKey);
-      remember(promotionKey);
       setSubscribed(true);
     } catch (error) {
       setMessage(error.message || "Could not save your signup. Try again.");
@@ -98,9 +102,9 @@ export default function MonthlySpecialSignup() {
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
-    if (remembered(promotionKey) || remembered(signupKey)) return undefined;
+    if (popupHidden()) return undefined;
     const timer = window.setTimeout(() => {
-      if (!remembered(promotionKey) && !remembered(signupKey)) setVisible(true);
+      if (!popupHidden()) setVisible(true);
     }, 4000);
     return () => window.clearTimeout(timer);
   }, []);
@@ -110,7 +114,7 @@ export default function MonthlySpecialSignup() {
   }, [visible]);
 
   function dismiss() {
-    remember(promotionKey);
+    remember(visitKey, true);
     dialog.current?.close();
     setVisible(false);
   }
@@ -128,6 +132,10 @@ export default function MonthlySpecialSignup() {
           <p>Open a new Advent door each morning at 10 a.m. Eastern through December 31 for festive cocktails, surprises, and special offers.</p>
           <a className="monthly-special-reel" href="https://www.instagram.com/reel/DgaPFtiRhCt/" onClick={dismiss}>Watch the Grand Reveal</a>
           <MarketingSignupForm onDone={dismiss} />
+          <button type="button" className="monthly-special-hide" onClick={() => {
+            remember(hideKey);
+            dismiss();
+          }}>Don’t show me again</button>
         </div>
       </div>
     </dialog>
