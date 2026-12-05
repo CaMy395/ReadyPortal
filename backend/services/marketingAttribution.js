@@ -5,10 +5,12 @@ const sources = JSON.parse(await readFile(new URL('../../frontend/src/data/disco
 const publicPaths = new Set([...Object.keys(discoveryPages), '/', '/intake-form', '/bartending-course',
   '/bartending-classes', '/mix-n-sip', '/craft-cocktails', '/rb/rental-inquiry']);
 const utmKeys = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'utm_id'];
-export const aiSources = new Set(['ChatGPT', 'Gemini', 'Microsoft Copilot', 'Perplexity', 'Siri', 'Alexa']);
+const otherAiSource = 'AI assistant (other or not sure)';
+export const aiSources = new Set(['ChatGPT', 'Gemini', 'Microsoft Copilot', 'Perplexity', 'Siri', 'Alexa', otherAiSource]);
 const aliases = new Map([
   ['google', 'Google Search'], ['friend', 'Friend or personal referral'],
   ['returning', 'Returning customer'], ['advertisement', 'Paid advertisement'], ['tik tok', 'TikTok'],
+  ['ai', otherAiSource], ['ai assistant', otherAiSource],
   ...sources.map(source => [source.toLowerCase(), source]),
 ]);
 const hostSources = new Map([

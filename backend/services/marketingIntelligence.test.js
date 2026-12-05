@@ -40,6 +40,20 @@ test('Threads is a shared discovery option and a separate reporting source', asy
   assert.ok(summary.detectedSources.some(([source, count]) => source === 'Threads' && count === 1));
 });
 
+test('the general AI assistant choice contributes to AI inquiries', async () => {
+  const label = 'AI assistant (other or not sure)';
+  const options = JSON.parse(await readFile(new URL('../../frontend/src/data/discoverySources.json', import.meta.url), 'utf8'));
+  assert.equal(options.filter(source => source === label).length, 1);
+  assert.equal(reportedSource(label), label);
+  assert.equal(reportedSource('AI'), label);
+  const result = summarize({
+    inquiries: [{ service: 'Rentals', source: label, detected: 'ChatGPT', count: 2, converted: 0 }],
+    revenue: [], scans: [], engagement: [],
+  });
+  assert.deepEqual(result.sources, [[label, 2]]);
+  assert.equal(result.aiInquiries, 2);
+});
+
 test('equal-length comparison and count each AI inquiry only once', () => {
   assert.deepEqual(reportingPeriods('2026-11-01', '2026-11-30'), {
     start: '2026-11-01', end: '2026-11-30', previousStart: '2026-10-02', previousEnd: '2026-10-31',
