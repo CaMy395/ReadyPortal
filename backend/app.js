@@ -13887,22 +13887,30 @@ app.post("/api/email-marketing-signup", async (req, res) => {
 
   try {
     await ensureCampaignConsent();
-    await pool.query(
+    const { rows: joined } = await pool.query(
       `WITH existing AS (
-         UPDATE clients
-         SET email_campaign_opt_in = true,
-             email_opt_in_at = CASE WHEN email_campaign_opt_in AND email_opt_in_at IS NOT NULL
-                                    THEN email_opt_in_at ELSE NOW() END
-         WHERE LOWER(TRIM(email)) = $1 RETURNING id
-       )
-       INSERT INTO clients (full_name, email, phone, email_campaign_opt_in, email_opt_in_at)
-       SELECT '', $1, 'N/A', true, NOW() WHERE NOT EXISTS (SELECT 1 FROM existing)
-       ON CONFLICT (email) DO UPDATE
-       SET email_campaign_opt_in = true,
-           email_opt_in_at = CASE WHEN clients.email_campaign_opt_in AND clients.email_opt_in_at IS NOT NULL
-                                  THEN clients.email_opt_in_at ELSE NOW() END`,
+         UPDATE clients SET email_campaign_opt_in = true, email_opt_in_at = NOW()
+         WHERE LOWER(TRIM(email)) = $1 AND email_campaign_opt_in IS NOT TRUE
+           AND NOT EXISTS (SELECT 1 FROM clients current_opt_in
+             WHERE LOWER(TRIM(current_opt_in.email)) = $1 AND current_opt_in.email_campaign_opt_in IS TRUE)
+         RETURNING id
+       ), inserted AS (
+         INSERT INTO clients (full_name, email, phone, email_campaign_opt_in, email_opt_in_at)
+         SELECT '', $1, 'N/A', true, NOW()
+         WHERE NOT EXISTS (SELECT 1 FROM clients WHERE LOWER(TRIM(email)) = $1)
+         ON CONFLICT (email) DO NOTHING
+         RETURNING id
+       ) SELECT id FROM existing UNION ALL SELECT id FROM inserted LIMIT 1`,
       [email]
     );
+    if (joined.length) {
+      gigPush.send({}, { kind: 'email_subscribers', payload: {
+        title: 'New Ready Bartending subscriber',
+        body: 'Someone joined your email list.',
+        tag: `ready-subscriber-${joined[0].id}-${now}`,
+        url: '/admin/email-campaign',
+      } }).catch(error => console.error('Subscriber push failed:', error.code || error.name));
+    }
     res.json({ ok: true });
   } catch (error) {
     console.error("Email marketing signup:", error.code || error.name);
@@ -13930,7 +13938,13 @@ async function campaignAudience(channel) {
 app.get("/admin/email-campaign-audience", async (req, res) => {
   try {
     const [email, sms] = await Promise.all([campaignAudience("email"), campaignAudience("sms")]);
-    res.json({ email: email.length, sms: sms.length });
+    const { rows: [recent] } = await pool.query(
+      `SELECT COUNT(DISTINCT LOWER(TRIM(email)))::int AS last_7_days
+       FROM clients WHERE email_campaign_opt_in IS TRUE
+        AND email_opt_in_at >= NOW() - INTERVAL '7 days' AND email IS NOT NULL
+        AND TRIM(email) ~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$'`
+    );
+    res.json({ email: email.length, sms: sms.length, emailLast7Days: recent.last_7_days });
   } catch (error) {
     console.error("Campaign audience:", error);
     res.status(500).json({ error: "Could not load the opted-in audience." });
