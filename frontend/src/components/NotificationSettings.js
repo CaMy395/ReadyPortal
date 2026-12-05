@@ -24,17 +24,21 @@ export default function NotificationSettings({ role }) {
   async function change(key, checked) {
     setBusy(true); setMessage('');
     try {
-      const saved = await gigPushRequest('/preferences', { ...preferences, [key]: checked }, 'PUT');
+      const { email_subscribers, ...staffChoices } = preferences;
+      const choices = role === 'admin' ? { ...staffChoices, email_subscribers: Boolean(email_subscribers) } : staffChoices;
+      const saved = await gigPushRequest('/preferences', { ...choices, [key]: checked }, 'PUT');
       setPreferences(saved); setMessage('Notification settings saved.');
     } catch (error) { setMessage(error.message); }
     finally { setBusy(false); }
   }
+  const visibleOptions = role === 'admin' ? [...options,
+    ['email_subscribers', 'New email subscribers', 'Get a push when someone joins your Ready Bartending email list.']] : options;
   return <section className="profile-card" aria-label="Notification settings">
     <h3>Notifications</h3>
     <p>Choose your alerts, then enable push notifications on each device you want to use. Your choices apply across your devices. Gig times use Eastern time.</p>
-    {preferences ? <div className="notification-options">{options.map(([key, title, description]) =>
+    {preferences ? <div className="notification-options">{visibleOptions.map(([key, title, description]) =>
       <label key={key} className="notification-option">
-        <input type="checkbox" checked={preferences[key]} disabled={busy} onChange={event => change(key, event.target.checked)} />
+        <input type="checkbox" checked={Boolean(preferences[key])} disabled={busy} onChange={event => change(key, event.target.checked)} />
         <span><strong>{title}</strong><small>{description}</small></span>
       </label>)}</div> : <p>{message ? 'Could not load your notification choices.' : 'Loading notification choices…'}</p>}
     {!preferences && message && <button type="button" onClick={() => setRetry(value => value + 1)}>Try again</button>}
