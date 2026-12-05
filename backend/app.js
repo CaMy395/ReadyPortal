@@ -13936,15 +13936,35 @@ async function campaignAudience(channel) {
 }
 
 app.get("/admin/email-campaign-audience", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   try {
-    const [email, sms] = await Promise.all([campaignAudience("email"), campaignAudience("sms")]);
-    const { rows: [recent] } = await pool.query(
-      `SELECT COUNT(DISTINCT LOWER(TRIM(email)))::int AS last_7_days
-       FROM clients WHERE email_campaign_opt_in IS TRUE
-        AND email_opt_in_at >= NOW() - INTERVAL '7 days' AND email IS NOT NULL
-        AND TRIM(email) ~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$'`
-    );
-    res.json({ email: email.length, sms: sms.length, emailLast7Days: recent.last_7_days });
+    const includeDetails = req.adminAccess?.fullAdmin === true;
+    const [email, sms, { rows: [recent] }] = await Promise.all([
+      campaignAudience("email"),
+      campaignAudience("sms"),
+      ensureCampaignConsent().then(() => pool.query(
+        `WITH recent_opt_ins AS (
+           SELECT LOWER(TRIM(email)) AS email, MAX(email_opt_in_at) AS opted_in_at
+           FROM clients WHERE email_campaign_opt_in IS TRUE
+             AND email_opt_in_at >= NOW() - INTERVAL '7 days' AND email IS NOT NULL
+             AND TRIM(email) ~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$'
+           GROUP BY LOWER(TRIM(email))
+         )
+         SELECT (SELECT COUNT(*)::int FROM recent_opt_ins) AS last_7_days,
+           CASE WHEN $1::boolean THEN COALESCE((
+             SELECT jsonb_agg(to_jsonb(signup) ORDER BY signup.opted_in_at DESC, signup.email)
+             FROM (SELECT email, opted_in_at FROM recent_opt_ins
+                   ORDER BY opted_in_at DESC, email LIMIT 25) AS signup
+           ), '[]'::jsonb) END AS signups`,
+        [includeDetails]
+      )),
+    ]);
+    res.json({
+      email: email.length,
+      sms: sms.length,
+      emailLast7Days: recent.last_7_days,
+      ...(includeDetails ? { recentEmailSignups: recent.signups } : {}),
+    });
   } catch (error) {
     console.error("Campaign audience:", error);
     res.status(500).json({ error: "Could not load the opted-in audience." });

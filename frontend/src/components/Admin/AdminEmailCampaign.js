@@ -252,6 +252,32 @@ export default function AdminEmailCampaign() {
             <div><dt>Email opt-ins in the past 7 days</dt><dd>{audience?.emailLast7Days ?? "—"}</dd></div>
             <div><dt>SMS recipients</dt><dd>{audience?.sms ?? "—"}</dd></div>
           </dl>
+          {Array.isArray(audience?.recentEmailSignups) && (
+            <section className="campaign-recent-signups">
+              <h3>Recent email signups</h3>
+              {audience.recentEmailSignups.length === 0 ? (
+                <p className="campaign-hint">No email signups in the past 7 days.</p>
+              ) : (
+                <>
+                  {audience.recentEmailSignups.length < audience.emailLast7Days && (
+                    <p className="campaign-hint">
+                      Showing the latest {audience.recentEmailSignups.length} of {audience.emailLast7Days}.
+                    </p>
+                  )}
+                  <ul>
+                    {audience.recentEmailSignups.map(({ email, opted_in_at }) => (
+                      <li key={email}>
+                        <strong>{email}</strong>
+                        <time className="campaign-hint" dateTime={opted_in_at}>
+                          {easternTime.format(new Date(opted_in_at))} ET
+                        </time>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </section>
+          )}
           {audienceError && <p className="campaign-error" role="alert">{audienceError}</p>}
           {audienceCount === 0 && <p className="campaign-hint">No clients are eligible for {isEmail ? "email" : "SMS"} yet.</p>}
           <p className="campaign-hint">Clients can sign up on the inquiry form or in their communication preferences.</p>
