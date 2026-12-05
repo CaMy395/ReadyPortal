@@ -20,6 +20,26 @@ test('attribution validates fields and keeps the reported answer separate', () =
   assert.equal(validMarketingEventDate('2026-11-25'), '2026-11-25');
 });
 
+test('Threads is a shared discovery option and a separate reporting source', async () => {
+  const options = JSON.parse(await readFile(new URL('../../frontend/src/data/discoverySources.json', import.meta.url), 'utf8'));
+  assert.equal(options.filter(source => source === 'Threads').length, 1);
+  assert.equal(reportedSource(' threads '), 'Threads');
+  assert.equal(marketingAttribution({ utm_source: 'threads' }).detectedSource, 'Threads');
+  for (const host of ['www.threads.com', 'www.threads.net']) {
+    assert.equal(marketingAttribution({ referringDomain: host }).detectedSource, 'Threads');
+  }
+  assert.equal(marketingAttribution({ referringDomain: 'threads.com.example.com' }).detectedSource, undefined);
+  const summary = summarize({
+    inquiries: [
+      { service: 'Rentals', source: 'Threads', detected: 'Instagram', count: 1, converted: 0 },
+      { service: 'Rentals', source: 'Instagram', detected: 'Threads', count: 1, converted: 1 },
+    ],
+    revenue: [], scans: [], engagement: [],
+  });
+  assert.deepEqual(summary.sources, [['Instagram', 1], ['Threads', 1]]);
+  assert.ok(summary.detectedSources.some(([source, count]) => source === 'Threads' && count === 1));
+});
+
 test('equal-length comparison and count each AI inquiry only once', () => {
   assert.deepEqual(reportingPeriods('2026-11-01', '2026-11-30'), {
     start: '2026-11-01', end: '2026-11-30', previousStart: '2026-10-02', previousEnd: '2026-10-31',
@@ -39,7 +59,11 @@ test('public HTML contains crawlable content and escapes managed input', async (
   const template = await readFile(new URL('../../frontend/public/index.html', import.meta.url), 'utf8');
   for (const route of Object.keys(discoveryPages)) {
     const html = renderDiscovery(template, route);
-    assert.match(html, /<div id="root"><main/);
+    if (route === '/rb/home') {
+      assert.match(html, /<div id="root"><div class="rb-home-preload"><section class="hero"[\s\S]*?<main\b/);
+    } else {
+      assert.match(html, /<div id="root"><main\b/);
+    }
     assert.match(html, /application\/ld\+json/);
     assert.equal((html.match(/rel="canonical"/g) || []).length, 1);
     assert.ok(html.includes('https://www.readybartending.com' + route));

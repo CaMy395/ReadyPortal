@@ -16,7 +16,7 @@ const hostSources = new Map([
   ['copilot.microsoft.com', 'Microsoft Copilot'], ['perplexity.ai', 'Perplexity'],
   ['maps.apple.com', 'Apple Maps'], ['maps.google.com', 'Google Maps'], ['google.com', 'Google Search'],
   ['bing.com', 'Bing'], ['instagram.com', 'Instagram'], ['tiktok.com', 'TikTok'],
-  ['facebook.com', 'Facebook'], ['thebash.com', 'The Bash'], ['eventective.com', 'Eventective'],
+  ['threads.com', 'Threads'], ['threads.net', 'Threads'], ['facebook.com', 'Facebook'], ['thebash.com', 'The Bash'], ['eventective.com', 'Eventective'],
   ['airbnb.com', 'Experience marketplaces'], ['viator.com', 'Experience marketplaces'],
 ]);
 
