@@ -60,3 +60,9 @@
 .campaign-error { background: #fff0ef; color: #8e2222; }
 .campaign-success { background: #edf8f0; color: #205732; }
 @media (max-width: 720px) { .campaign-layout { grid-template-columns: 1fr; } }
+
+.campaign-recent-signups { margin-top: 18px; }
+.campaign-recent-signups h3 { margin: 0 0 6px; font-size: 1rem; }
+.campaign-recent-signups ul { margin: 0; padding: 0; list-style: none; }
+.campaign-recent-signups li { padding: 8px 0; border-bottom: 1px solid var(--line, #e4e7f1); overflow-wrap: anywhere; }
+.campaign-recent-signups time { display: block; }
