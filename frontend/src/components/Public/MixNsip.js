@@ -6,6 +6,7 @@ import '../../App.css';
 import { useNavigate, useSearchParams, Navigate } from 'react-router-dom';
 import { readBookingSlot, calendarPath, bookingQuery } from '../../appointmentFlow';
 import BookingSelection from './BookingSelection';
+import { mixNSipBaseTotal, mixNSipInPersonPricing } from '../../mixNSipPricing.mjs';
 
 const MixNsip = () => {
   const navigate = useNavigate();
@@ -18,9 +19,6 @@ const MixNsip = () => {
   const MIN_DEPOSIT = 35;
   const READY_BAR_ADDRESS = "1030 NW 200th Terrace, Miami, FL 33169";
 
-  const IN_PERSON_PRICE_PER_GUEST = 75;
-  const VIRTUAL_PRICE_PER_GUEST = 50;
-  const PRIVATE_IN_PERSON_FLAT_RATE = 200;
   const PRIVATE_GUEST_THRESHOLD = 4;
 
   const CLIENT_LOCATION_FEE_PER_PERSON = 10;
@@ -51,7 +49,7 @@ const MixNsip = () => {
 
   const getGuestCount = () => Math.max(1, parseInt(formData.guestCount, 10) || 1);
 
-  const isPrivateInPersonPricing = () =>
+  const isPrivateInPersonSession = () =>
     formData.sessionMode === 'in_person' && getGuestCount() < PRIVATE_GUEST_THRESHOLD;
 
   const getLightBitesPrice = () => {
@@ -87,22 +85,12 @@ const MixNsip = () => {
       return "Mix N' Sip – Virtual Experience";
     }
 
-    return isPrivateInPersonPricing()
+    return isPrivateInPersonSession()
       ? "Mix N' Sip – Private Experience"
       : "Mix N' Sip – Group Experience";
   };
 
-  const getBaseTotal = () => {
-    const guestCount = getGuestCount();
-
-    if (formData.sessionMode === 'virtual') {
-      return VIRTUAL_PRICE_PER_GUEST * guestCount;
-    }
-
-    return isPrivateInPersonPricing()
-      ? PRIVATE_IN_PERSON_FLAT_RATE
-      : IN_PERSON_PRICE_PER_GUEST * guestCount;
-  };
+  const getBaseTotal = () => mixNSipBaseTotal(formData.sessionMode, getGuestCount());
 
   const getAddonTotal = () => {
     return (formData.addons || []).reduce(
@@ -117,7 +105,7 @@ const MixNsip = () => {
 
     const guestCount = getGuestCount();
 
-    if (isPrivateInPersonPricing()) {
+    if (isPrivateInPersonSession()) {
       return PRIVATE_SESSION_TRAVEL_FLAT;
     }
 
@@ -274,8 +262,8 @@ const MixNsip = () => {
     const guestCount = getGuestCount();
 
     return {
-      name: isPrivateInPersonPricing() ? 'Private Travel Fee' : 'Client Location Fee',
-      price: isPrivateInPersonPricing()
+      name: isPrivateInPersonSession() ? 'Private Travel Fee' : 'Client Location Fee',
+      price: isPrivateInPersonSession()
         ? PRIVATE_SESSION_TRAVEL_FLAT
         : CLIENT_LOCATION_FEE_PER_PERSON * guestCount,
       quantity: 1
@@ -340,7 +328,7 @@ const MixNsip = () => {
           pricingModel:
             formData.sessionMode === 'virtual'
               ? 'virtual_per_person'
-              : isPrivateInPersonPricing()
+              : isPrivateInPersonSession()
                 ? 'private_session'
                 : 'per_person',
           calculatedBaseTotal: getBaseTotal(),
@@ -409,7 +397,7 @@ const MixNsip = () => {
         pricingModel:
           formData.sessionMode === 'virtual'
             ? 'virtual_per_person'
-            : isPrivateInPersonPricing()
+            : isPrivateInPersonSession()
               ? 'private_session'
               : 'per_person',
         calculatedBaseTotal: getBaseTotal(),
@@ -457,7 +445,7 @@ const MixNsip = () => {
   const totalNow = needsElegance(formData) ? '0.00' : getPayNowAmount().toFixed(2);
   const orderTotal = parseFloat(getTotalPrice()).toFixed(2);
   const guestCount = getGuestCount();
-  const usingPrivatePricing = isPrivateInPersonPricing();
+  const usingPrivatePricing = isPrivateInPersonSession();
 
   if(!bookingSlot) return <Navigate to={calendarPath('mix')} replace/>;
   if (requestSaved) return <div className="intake-form-container"><h1>Request received — pending confirmation</h1><p>Elegance Banquet Hall, Miramar: {formData.preferredDate} at {formData.preferredTime} Eastern.</p><p>We will contact you after confirming venue availability. Your appointment is not booked and no payment has been collected.</p></div>;
@@ -617,11 +605,8 @@ const MixNsip = () => {
               border: '1px solid rgba(255,255,255,0.15)'
             }}
           >
-            <strong>Private experience pricing applied.</strong>
-            <p style={{ margin: '6px 0 0 0' }}>
-              Smaller in-person groups are booked as a private session at a flat
-              rate of ${PRIVATE_IN_PERSON_FLAT_RATE.toFixed(2)}.
-            </p>
+            <strong>Private in-person experience</strong>
+            <p style={{ margin: '6px 0 0 0' }}>{mixNSipInPersonPricing}</p>
           </div>
         )}
 

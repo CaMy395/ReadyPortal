@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import "../../../RB.css";
 import useSitePageContent from "../../../hooks/useSitePageContent";
 import PageSEO from "../../PageSEO";
+import { mixNSipInPersonPricing } from "../../../mixNSipPricing.mjs";
 
 const MixNSip = () => {
   const { loading, sectionsByKey, seo } = useSitePageContent("mix_n_sip");
@@ -84,13 +85,8 @@ const MixNSip = () => {
           </p>
 
           <p>
-            <strong>In-Person Group Pricing:</strong>{" "}
-            {heroPricing.in_person_group || "$75 per person."}
-          </p>
-          <p>
-            <strong>Private In-Person Experience:</strong>{" "}
-            {heroPricing.private_in_person ||
-              "Smaller groups are welcome and are booked as a private session at a flat rate of $200."}
+            <strong>In-person pricing:</strong>{" "}
+            {mixNSipInPersonPricing}
           </p>
           <p>
             <strong>Virtual:</strong> {heroPricing.virtual || "$50 per person."}

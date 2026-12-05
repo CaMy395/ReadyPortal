@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { mixNSipInPersonPricing } from '../../frontend/src/mixNSipPricing.mjs';
 
 export const discoveryPages = JSON.parse(await readFile(new URL('../../frontend/src/data/publicDiscovery.json', import.meta.url), 'utf8'));
 const origin = 'https://www.readybartending.com';
@@ -120,10 +121,13 @@ export function renderDiscovery(template, path, { seo = {}, sections = [], event
     '</p><noscript><p>Enable JavaScript to see session availability and reserve tickets.</p></noscript>' : '';
   const cta = page.cta && !event ? '<p><a class="rb-event-btn rb-discovery-cta" href="' + escape(page.cta.startsWith('/') ? page.cta : '/rb/' + page.cta) +
     '">' + escape(page.ctaLabel) + '</a></p>' : '';
+  const pricing = path === '/rb/mix-n-sip'
+    ? '<p><strong>In-person pricing:</strong> ' + escape(mixNSipInPersonPricing) + '</p>'
+    : '';
   const isHome = path === '/rb/home';
   const body = '<main class="rb-event-success-card rb-discovery-details rb-discovery-document">' +
     '<a href="/rb/home">Ready Bartending LLC</a><' + (isHome ? 'h2' : 'h1') + '>' + escape(page.heading) + '</' + (isHome ? 'h2' : 'h1') + '><p>' +
-    escape(page.description) + '</p>' + cta + serviceDetails + content + listing + eventDetails + faq + '<h2>Related services</h2><ul>' + related + '</ul></main>';
+    escape(page.description) + '</p>' + pricing + cta + serviceDetails + content + listing + eventDetails + faq + '<h2>Related services</h2><ul>' + related + '</ul></main>';
   return template.replace(/<title>Ready Bartending Portal<\/title>/, () => head + (isHome ? '\n' + homePaintStyle : ''))
     .replace('<div id="root"></div>', () => '<div id="root">' + (isHome ? renderHomeShell(page, sections, seo, body) : body) + '</div>');
 }
