@@ -20,6 +20,7 @@ export default function gigPushRouter(pool, secret, { service, origins = [] }) {
     if (!['user','student','admin'].includes(rows[0]?.role) || rows[0]?.is_active === false) return res.status(403).json({ error: 'An active staff account is required.' });
     const token = String(req.headers.authorization).replace(/^Bearer\s+/i, '');
     if (req.path !== '/logout' && await service.isLoggedOut(token)) return res.status(401).json({ error: 'Please sign in again to enable gig alerts.' });
+    req.gigPushRole = rows[0].role;
     req.gigPushIdentity = identity;
     req.gigPushToken = token;
     next();
@@ -33,7 +34,9 @@ export default function gigPushRouter(pool, secret, { service, origins = [] }) {
   }));
   router.put('/preferences', wrap(async (req, res) => {
     const fields = ['new_gigs', 'gig_reminders', 'clock_in_reminders'];
-    if (fields.some(field => typeof req.body[field] !== 'boolean') || Object.keys(req.body).some(field => !fields.includes(field))) {
+    const allowed = req.gigPushRole === 'admin' ? [...fields, 'email_subscribers'] : fields;
+    if (fields.some(field => typeof req.body[field] !== 'boolean') ||
+        Object.keys(req.body).some(field => !allowed.includes(field) || typeof req.body[field] !== 'boolean')) {
       return res.status(400).json({ error: 'Choose on or off for each notification type.' });
     }
     res.json(await service.updatePreferences(req.gigPushIdentity.sub, req.body));

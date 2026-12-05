@@ -249,6 +249,7 @@ export default function AdminEmailCampaign() {
           </div>
           <dl>
             <div><dt>Email recipients</dt><dd>{audience?.email ?? "—"}</dd></div>
+            <div><dt>Email opt-ins in the past 7 days</dt><dd>{audience?.emailLast7Days ?? "—"}</dd></div>
             <div><dt>SMS recipients</dt><dd>{audience?.sms ?? "—"}</dd></div>
           </dl>
           {audienceError && <p className="campaign-error" role="alert">{audienceError}</p>}
