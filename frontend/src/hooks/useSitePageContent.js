@@ -3,14 +3,24 @@ import { useEffect, useMemo, useState } from "react";
 const API_URL = process.env.REACT_APP_API_URL || "http://localhost:3001";
 
 export default function useSitePageContent(pageKey) {
-  const [loading, setLoading] = useState(true);
-  const [sections, setSections] = useState([]);
-  const [seo, setSeo] = useState({});
+  const [initial] = useState(() => {
+    if (pageKey !== "home" || typeof document === "undefined") return null;
+    try {
+      const data = JSON.parse(document.getElementById("rb-home-startup")?.textContent || "null");
+      return Array.isArray(data?.sections) && data.sections.length ? data : null;
+    } catch {
+      return null;
+    }
+  });
+  const [loading, setLoading] = useState(!initial);
+  const [sections, setSections] = useState(initial?.sections || []);
+  const [seo, setSeo] = useState(initial?.seo || {});
 
   useEffect(() => {
     async function load() {
       try {
         const res = await fetch(`${API_URL}/api/site/pages/${pageKey}`);
+        if (!res.ok) throw new Error(`Site content request failed: ${res.status}`);
         const data = await res.json();
 
         setSections(data.sections || []);

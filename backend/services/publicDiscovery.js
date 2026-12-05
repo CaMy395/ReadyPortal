@@ -29,6 +29,34 @@ export function discoveryCanonical(path, value) {
   return safeLink(cleaned, origin + path);
 }
 
+const homePaintStyle = `<style>
+  .rb-home-preload>.hero {box-sizing:border-box; margin:0; padding:4rem 1.25rem 2rem; min-height:100vh; background:#111; color:#fff;}
+  .rb-home-preload>.hero p {max-width:52rem; margin:.5rem auto;}
+  .rb-home-preload .fancy-heading {font-size:clamp(1.8rem, 5vw, 3rem); margin:.65rem auto;}
+  .rb-home-preload .private-bartending-image {width:100%; max-width:1050px; height:220px; object-fit:cover;}
+  .rb-home-preload .rb-discovery-document {padding:1.5rem; color:#fff; background:#161616;}
+  .rb-home-preload a {color:inherit;}
+  .rb-home .hero :is(h1,h3,img,p,.buttons),
+  .rb-home-preload>.hero :is(h1,h3,img,p,.buttons) {animation:none; opacity:1; visibility:visible;}
+</style>`;
+
+function renderHomeShell(page, sections, seo, discovery) {
+  const hero = sections.find(section => section.section_key === 'hero') || {};
+  const photo = safeLink(hero.image_url);
+  const link = safeLink(hero.button_link, origin + '/rb/' + page.cta);
+  const heading = hero.title || page.heading;
+  const description = hero.body || page.description;
+  const startupData = sections.length ? '<script type="application/json" id="rb-home-startup">' +
+    JSON.stringify({ sections, seo }).replace(/</g, '\\u003c') + '</script>' : '';
+  return '<div class="rb-home-preload"><section class="hero" aria-label="Ready Bartending">' +
+    (hero.subtitle ? '<p>' + escape(hero.subtitle) + '</p>' : '') +
+    '<h1 class="fancy-heading">' + escape(heading) + '</h1>' +
+    (photo ? '<img class="private-bartending-image" src="' + escape(photo) + '" alt="' + escape(hero.image_alt) + '">' : '') +
+    '<p>' + escape(description) + '</p><div class="buttons"><a class="btn-primary" href="' +
+    escape(link) + '">' + escape(hero.button_text || page.ctaLabel) + '</a></div></section>' +
+    discovery + '</div>' + startupData;
+}
+
 export function renderDiscovery(template, path, { seo = {}, sections = [], events = [], event = null } = {}) {
   if (event) path = '/rb/events/' + event.slug;
   const page = event ? {
@@ -92,11 +120,12 @@ export function renderDiscovery(template, path, { seo = {}, sections = [], event
     '</p><noscript><p>Enable JavaScript to see session availability and reserve tickets.</p></noscript>' : '';
   const cta = page.cta && !event ? '<p><a class="rb-event-btn rb-discovery-cta" href="' + escape(page.cta.startsWith('/') ? page.cta : '/rb/' + page.cta) +
     '">' + escape(page.ctaLabel) + '</a></p>' : '';
+  const isHome = path === '/rb/home';
   const body = '<main class="rb-event-success-card rb-discovery-details rb-discovery-document">' +
-    '<a href="/rb/home">Ready Bartending LLC</a><h1>' + escape(page.heading) + '</h1><p>' +
+    '<a href="/rb/home">Ready Bartending LLC</a><' + (isHome ? 'h2' : 'h1') + '>' + escape(page.heading) + '</' + (isHome ? 'h2' : 'h1') + '><p>' +
     escape(page.description) + '</p>' + cta + serviceDetails + content + listing + eventDetails + faq + '<h2>Related services</h2><ul>' + related + '</ul></main>';
-  return template.replace(/<title>Ready Bartending Portal<\/title>/, () => head)
-    .replace('<div id="root"></div>', () => '<div id="root">' + body + '</div>');
+  return template.replace(/<title>Ready Bartending Portal<\/title>/, () => head + (isHome ? '\n' + homePaintStyle : ''))
+    .replace('<div id="root"></div>', () => '<div id="root">' + (isHome ? renderHomeShell(page, sections, seo, body) : body) + '</div>');
 }
 
 export async function getDiscoveryContent(pool, path) {
