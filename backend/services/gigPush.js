@@ -30,8 +30,10 @@ export function createGigPush(pool, keyProvider, secret, sender = webpush) {
           user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
           new_gigs BOOLEAN NOT NULL DEFAULT TRUE,
           gig_reminders BOOLEAN NOT NULL DEFAULT TRUE,
-          clock_in_reminders BOOLEAN NOT NULL DEFAULT TRUE
-        );`);
+          clock_in_reminders BOOLEAN NOT NULL DEFAULT TRUE,
+          email_subscribers BOOLEAN NOT NULL DEFAULT FALSE
+        ); ALTER TABLE staff_notification_preferences
+          ADD COLUMN IF NOT EXISTS email_subscribers BOOLEAN NOT NULL DEFAULT FALSE;`);
         return keyProvider.initialize();
       })().catch(error => { initialization = undefined; throw error; });
     }
@@ -72,30 +74,34 @@ export function createGigPush(pool, keyProvider, secret, sender = webpush) {
   }
   async function preferences(userId) {
     await initialize();
-    const { rows } = await pool.query('SELECT new_gigs,gig_reminders,clock_in_reminders FROM staff_notification_preferences WHERE user_id=$1', [userId]);
-    return rows[0] || { new_gigs: true, gig_reminders: true, clock_in_reminders: true };
+    const { rows } = await pool.query('SELECT new_gigs,gig_reminders,clock_in_reminders,email_subscribers FROM staff_notification_preferences WHERE user_id=$1', [userId]);
+    return rows[0] || { new_gigs: true, gig_reminders: true, clock_in_reminders: true, email_subscribers: false };
   }
   async function updatePreferences(userId, values) {
     await initialize();
-    const { rows } = await pool.query(`INSERT INTO staff_notification_preferences(user_id,new_gigs,gig_reminders,clock_in_reminders)
-      VALUES($1,$2,$3,$4) ON CONFLICT(user_id) DO UPDATE SET new_gigs=$2,gig_reminders=$3,clock_in_reminders=$4
-      RETURNING new_gigs,gig_reminders,clock_in_reminders`, [userId, values.new_gigs, values.gig_reminders, values.clock_in_reminders]);
+    const { rows } = await pool.query(`INSERT INTO staff_notification_preferences(user_id,new_gigs,gig_reminders,clock_in_reminders,email_subscribers)
+      VALUES($1,$2,$3,$4,COALESCE($5::boolean,FALSE)) ON CONFLICT(user_id) DO UPDATE SET new_gigs=$2,gig_reminders=$3,clock_in_reminders=$4,
+        email_subscribers=COALESCE($5::boolean,staff_notification_preferences.email_subscribers)
+      RETURNING new_gigs,gig_reminders,clock_in_reminders,email_subscribers`, [userId, values.new_gigs, values.gig_reminders, values.clock_in_reminders, values.email_subscribers ?? null]);
     return rows[0];
   }
   async function send(gig, { userId = null, endpoint = null, test = false, kind = 'new_gigs', payload: reminderPayload = null } = {}) {
-    if (!['new_gigs', 'gig_reminders', 'clock_in_reminders'].includes(kind)) throw new Error('Unknown notification type');
-    if (reminderPayload && !userId) throw new Error('Reminder recipient required');
+    const subscriber = kind === 'email_subscribers';
+    if (!['new_gigs', 'gig_reminders', 'clock_in_reminders', 'email_subscribers'].includes(kind)) throw new Error('Unknown notification type');
+    if (reminderPayload && !userId && !subscriber) throw new Error('Reminder recipient required');
     const keys = await initialize();
     const { rows } = await pool.query(`SELECT s.endpoint,s.subscription,u.role FROM staff_gig_push_subscriptions s
       JOIN users u ON u.id=s.user_id WHERE u.role IN ('user','student','admin') AND u.is_active IS DISTINCT FROM false
-      AND ($4::boolean OR COALESCE((SELECT CASE $5 WHEN 'new_gigs' THEN p.new_gigs WHEN 'gig_reminders' THEN p.gig_reminders ELSE p.clock_in_reminders END FROM staff_notification_preferences p WHERE p.user_id=u.id),TRUE))
+      AND ($5 <> 'email_subscribers' OR (u.role='admin' AND
+        EXISTS (SELECT 1 FROM staff_notification_preferences p WHERE p.user_id=u.id AND p.email_subscribers IS TRUE)))
+      AND ($5 = 'email_subscribers' OR $4::boolean OR COALESCE((SELECT CASE $5 WHEN 'new_gigs' THEN p.new_gigs WHEN 'gig_reminders' THEN p.gig_reminders ELSE p.clock_in_reminders END FROM staff_notification_preferences p WHERE p.user_id=u.id),TRUE))
       AND s.auth_epoch=$1 AND ($2::integer IS NULL OR s.user_id=$2) AND ($3::text IS NULL OR s.endpoint=$3)
       AND NOT EXISTS(SELECT 1 FROM staff_gig_push_logouts l WHERE l.session_hash=s.session_hash)`, [epoch, userId, endpoint, test, kind]);
     let delivered = 0;
     for (let offset = 0; offset < rows.length; offset += 10) {
       await Promise.all(rows.slice(offset, offset + 10).map(async row => {
-        if (!validSubscription(row.subscription) || (!test && !reminderPayload && !canClaimMainGig(row.role, gig.position))) return;
-        const payload = test ? { title: 'Ready notifications are on', body: 'Your device is ready for the notifications selected in Profile Settings.', tag: 'ready-gig-test', url: gigNotification({}, row.role).url } : reminderPayload ? { ...reminderPayload, url: row.role === 'student' ? '/student/mygigs' : row.role === 'admin' ? '/admin/upcoming-gigs' : '/user/your-gigs' } : gigNotification(gig, row.role);
+        if (!validSubscription(row.subscription) || (subscriber && row.role !== 'admin') || (!test && !reminderPayload && !canClaimMainGig(row.role, gig.position))) return;
+        const payload = test ? { title: 'Ready notifications are on', body: 'Your device is ready for the notifications selected in Profile Settings.', tag: 'ready-gig-test', url: gigNotification({}, row.role).url } : subscriber ? reminderPayload : reminderPayload ? { ...reminderPayload, url: row.role === 'student' ? '/student/mygigs' : row.role === 'admin' ? '/admin/upcoming-gigs' : '/user/your-gigs' } : gigNotification(gig, row.role);
         try {
           await sender.sendNotification(row.subscription, JSON.stringify(payload), {
             TTL: kind === 'clock_in_reminders' ? 15 * 60 : 24 * 60 * 60, urgency: 'high', timeout: 10000,
