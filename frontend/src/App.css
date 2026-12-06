@@ -3779,3 +3779,25 @@ body, #root { min-height: 100%; height: auto !important; overflow-x: clip !impor
 .admin-access-workspace .access-section-option small { display:block; margin-top:6px; line-height:1.5; color:#bdb6ac; }
 .booking-selection{padding:16px;margin:16px 0;border:1px solid #d4b574;border-radius:10px;background:#fff8e8;color:#222;text-align:left}
 .booking-selection h3{color:#222!important}.booking-selection p{color:#222}.booking-selection a{color:#8b0000;text-decoration:underline}
+
+.finance-header .quotes-create-link {
+  box-sizing: border-box;
+  min-height: 44px;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+@media (max-width: 720px) {
+  .finance-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+  }
+}
+
+@media (max-width: 650px) {
+  .app-nav {
+    position: relative;
+    top: auto;
+  }
+}

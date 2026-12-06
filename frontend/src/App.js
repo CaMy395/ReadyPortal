@@ -358,6 +358,7 @@ const AppContent = ({ userRole, handleLogout, onLogin }) => {
                         <li><Link to="/admin/expenses">Expenses</Link></li>
                         <li><Link to="/admin/transactions">Banking &amp; Transactions (Plaid)</Link></li>
                         <li><Link to="/admin/profits">Profit &amp; Loss</Link></li>
+                        {canOpen('/admin/extra-income') && <li><Link to="/admin/extra-income">Add Income</Link></li>}
                       </ul>
                     )}
                   </li>
