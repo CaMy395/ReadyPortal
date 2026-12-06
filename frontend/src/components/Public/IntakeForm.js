@@ -819,7 +819,10 @@ const IntakeForm = () => {
           &nbsp;Text me Ready Bartending news and special offers. Msg &amp; data rates may apply. Reply STOP to opt out.
         </label>
 
-        <button type="submit" disabled={isSubmitting}>
+        <p id="event-quote-next-steps" style={{ marginTop: 16 }}>
+          Tell us about your event and we’ll follow up with availability and a quote. Submitting this form does not reserve your date.
+        </p>
+        <button type="submit" disabled={isSubmitting} aria-describedby="event-quote-next-steps">
           {isSubmitting ? 'Submitting...' : 'Submit'}
         </button>
 
