@@ -25,14 +25,14 @@ const EventPackages = () => {
   const packages = [
     {
       title: "Event Staffing",
-      description: "Click the book an event button to book our staff!",
+      description: "Tell us what event staff you need and request a quote.",
       details: [],
       isButtonOnly: true,
     },
     {
       title: "Custom Package",
       description:
-        "Click the book an event button to customize your booking by telling us in our form!",
+        "Tell us what you need and request a quote for a custom package.",
       details: [],
       isButtonOnly: true,
     },
@@ -370,7 +370,7 @@ const EventPackages = () => {
         to={`/intake-form?service=${encodeURIComponent(pkg.title)}`}
         className="book-button"
       >
-        BOOK AN EVENT
+        Request a Quote
       </Link>
     </div>
   );
@@ -385,13 +385,12 @@ const EventPackages = () => {
       />
       <h2 className="fancy-heading">Event Packages</h2>
       <p className="packages-description">
-        Compare our packages below, then select <b>BOOK AN EVENT</b> under the option you want.
+        Compare our packages below, then select <b>Request a Quote</b> under the option you want.
       </p>
 
       <div className="packages-cta">
         <p style={{ marginTop: 8 }}>
-          Prefer something different? <b>Book Staff or Customize your own package</b> — choose <a href="#other-packages">Custom Package</a> below, or click
-          <b> BOOK AN EVENT</b> under any option to select add-ons.
+          Prefer something different? Choose <a href="#other-packages">Event Staffing or Custom Package</a> below, or select <b>Request a Quote</b> under any option to see add-ons.
         </p>
       </div>
 
@@ -539,7 +538,7 @@ const EventPackages = () => {
       <div className="disclaimer">
         <ul>
           <li style={{ color: 'red' }}>Holiday bookings include a $150 fee and same day bookings a $100 fee.</li>
-          <li>Add-ons are available to view once you select 'Book an Event'.</li>
+          <li>Add-ons are available to view once you select 'Request a Quote'.</li>
           <li>
             Cocktail item list or quantities aren't provided for event staffing or custom packages. For ingredients list, refer to our{" "}
             <a href="/rb/common-cocktails" target="_blank" rel="noopener noreferrer">
