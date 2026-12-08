@@ -5,7 +5,10 @@ import { useSearchParams } from "react-router-dom";
 import "../../App.css";
 import ChatBox from "./ChatBox";
 import axios from "axios";
-import { addDays, format, startOfWeek, nextSaturday } from "date-fns";
+import {
+  COURSE_TRACKS, TRAINING_AVAILABILITY_TYPE, hasBookingLeadTime,
+  isTrainingSlot, miamiDate, upcomingCourseCycles,
+} from "../../courseSchedule";
 
 const COURSE_CONFIG = {
   "READY-24": {
@@ -25,7 +28,7 @@ const COURSE_CONFIG = {
   RAS: {
     code: "RAS",
     name: "Responsible Alcohol Service",
-    appointmentType: "Training Course - 3 Hours",
+    appointmentType: TRAINING_AVAILABILITY_TYPE,
     hours: 3,
     price: 50,
     curriculumVersion: "FL-RAS-2026.1",
@@ -39,7 +42,7 @@ const COURSE_CONFIG = {
   "RAS-MGR": {
     code: "RAS-MGR",
     name: "Responsible Vendor Manager Training",
-    appointmentType: "Training Course - 3 Hours",
+    appointmentType: TRAINING_AVAILABILITY_TYPE,
     hours: 3,
     price: 75,
     curriculumVersion: "FL-RVM-2026.1",
@@ -51,8 +54,6 @@ const COURSE_CONFIG = {
   },
 };
 
-const BOOKING_CUTOFF_HOURS = 12;
-
 const BartendingCourse = () => {
   const apiUrl =
     process.env.REACT_APP_API_URL || "http://localhost:3001";
@@ -60,7 +61,10 @@ const BartendingCourse = () => {
   const [searchParams] = useSearchParams();
   const requestedCourse = searchParams.get("course") || "";
 
-  const initialCourseCode = COURSE_CONFIG[requestedCourse]
+  const requestedTrack = searchParams.get("track") || "";
+  const requestedStart = searchParams.get("start") || "";
+
+  const initialCourseCode = Object.hasOwn(COURSE_CONFIG, requestedCourse)
     ? requestedCourse
     : "";
 
@@ -96,13 +100,16 @@ const BartendingCourse = () => {
   );
 
   useEffect(() => {
-    if (!requestedCourse || !COURSE_CONFIG[requestedCourse]) return;
+    if (!Object.hasOwn(COURSE_CONFIG, requestedCourse)) return;
+    const track = requestedCourse === "READY-24" && Object.hasOwn(COURSE_TRACKS, requestedTrack)
+      ? requestedTrack : "";
+    const cycle = upcomingCourseCycles(track).find(({ startDate }) => startDate === requestedStart);
 
     setFormData((prev) => ({
       ...prev,
       courseCode: requestedCourse,
-      preferredTime: "",
-      setSchedule: "",
+      preferredTime: track,
+      setSchedule: cycle?.startDate || "",
       selectedDate: "",
       selectedStartTime: "",
       selectedEndTime: "",
@@ -111,7 +118,7 @@ const BartendingCourse = () => {
     }));
 
     setAvailableSlots([]);
-  }, [requestedCourse]);
+  }, [requestedCourse, requestedTrack, requestedStart]);
 
   const getAddonTotal = () => {
     if (!selectedCourse?.allowAddons) return 0;
@@ -128,37 +135,9 @@ const BartendingCourse = () => {
   const getTotal = () =>
     Number(selectedCourse?.price || 0) + getAddonTotal();
 
-  const getPreferredTimeLabel = (value) => {
-    if (value === "WEEKDAYS_DAY") {
-      return "Weekdays 12:00pm - 3:00pm";
-    }
-
-    if (value === "WEEKDAYS_EVENING") {
-      return "Weekdays 6:00pm - 9:00pm";
-    }
-
-    if (value === "WEEKENDS") {
-      return "Saturdays 12:00pm - 6:30pm";
-    }
-
-    return "";
-  };
-
-  const getCycleStartDate = () => {
-    if (!formData.setSchedule) return "";
-
-    const startText = formData.setSchedule.split(" - ")[0];
-    const currentYear = new Date().getFullYear();
-    const parsed = new Date(`${startText} ${currentYear}`);
-
-    if (Number.isNaN(parsed.getTime())) return "";
-
-    const yyyy = parsed.getFullYear();
-    const mm = String(parsed.getMonth() + 1).padStart(2, "0");
-    const dd = String(parsed.getDate()).padStart(2, "0");
-
-    return `${yyyy}-${mm}-${dd}`;
-  };
+  const cycles = upcomingCourseCycles(formData.preferredTime);
+  const selectedCycle = cycles.find(({ startDate }) => startDate === formData.setSchedule);
+  const getPreferredTimeLabel = (value) => COURSE_TRACKS[value]?.label || "";
 
   const formatTime = (time) => {
     if (!time) return "";
@@ -173,25 +152,6 @@ const BartendingCourse = () => {
       minute: "2-digit",
       hour12: true,
     }).format(date);
-  };
-
-  const isWithinBookingCutoff = (date, startTime) => {
-    if (!date || !startTime) return true;
-
-    const appointmentDateTime = new Date(
-      `${date}T${String(startTime).slice(0, 8)}`
-    );
-
-    if (Number.isNaN(appointmentDateTime.getTime())) {
-      return false;
-    }
-
-    const cutoffTime = addDays(
-      new Date(),
-      BOOKING_CUTOFF_HOURS / 24
-    );
-
-    return appointmentDateTime > cutoffTime;
   };
 
   const handleInputChange = (e) => {
@@ -250,48 +210,14 @@ const BartendingCourse = () => {
     }
   };
 
-  const generateClassCycles = (preferredTime) => {
-    const cycles = [];
-    const today = new Date();
-
-    for (let i = 0; i < 3; i++) {
-      let start;
-      let end;
-
-      if (
-        preferredTime === "WEEKDAYS_DAY" ||
-        preferredTime === "WEEKDAYS_EVENING"
-      ) {
-        start = startOfWeek(addDays(today, i * 14), {
-          weekStartsOn: 1,
-        });
-
-        end = addDays(start, 13);
-      } else if (preferredTime === "WEEKENDS") {
-        start = nextSaturday(addDays(today, i * 56));
-        end = addDays(start, 49);
-      } else {
-        return [];
-      }
-
-      cycles.push(
-        `${format(start, "MMM d")} - ${format(
-          end,
-          "MMM d"
-        )}`
-      );
-    }
-
-    return cycles;
-  };
-
-  const fetchAvailability = useCallback(async () => {
+  const fetchAvailability = useCallback(async (signal) => {
     if (
       !formData.selectedDate ||
       !selectedCourse ||
       selectedCourse.multiSession
     ) {
       setAvailableSlots([]);
+      setLoadingAvailability(false);
       return;
     }
 
@@ -301,6 +227,7 @@ const BartendingCourse = () => {
 
     if (Number.isNaN(selectedDateObj.getTime())) {
       setAvailableSlots([]);
+      setLoadingAvailability(false);
       return;
     }
 
@@ -311,12 +238,14 @@ const BartendingCourse = () => {
       }
     );
 
+    setAvailableSlots([]);
     setLoadingAvailability(true);
 
     try {
       const response = await axios.get(
         `${apiUrl}/availability`,
         {
+          signal,
           params: {
             weekday,
             appointmentType:
@@ -330,15 +259,13 @@ const BartendingCourse = () => {
         ? response.data
         : [];
 
-      const filteredSlots = rawSlots.filter((slot) =>
-        isWithinBookingCutoff(
-          formData.selectedDate,
-          slot.start_time
-        )
+      const filteredSlots = rawSlots.filter(
+        (slot) => isTrainingSlot(slot) &&
+          hasBookingLeadTime(formData.selectedDate, slot.start_time)
       );
-
-      setAvailableSlots(filteredSlots);
+      if (!signal.aborted) setAvailableSlots(filteredSlots);
     } catch (error) {
+      if (signal.aborted) return;
       console.error(
         "❌ Error fetching course availability:",
         error
@@ -346,7 +273,7 @@ const BartendingCourse = () => {
 
       setAvailableSlots([]);
     } finally {
-      setLoadingAvailability(false);
+      if (!signal.aborted) setLoadingAvailability(false);
     }
   }, [
     apiUrl,
@@ -355,7 +282,9 @@ const BartendingCourse = () => {
   ]);
 
   useEffect(() => {
-    fetchAvailability();
+    const controller = new AbortController();
+    fetchAvailability(controller.signal);
+    return () => controller.abort();
   }, [fetchAvailability]);
 
   const handleSlotChange = (e) => {
@@ -397,15 +326,19 @@ const BartendingCourse = () => {
     }
 
     if (selectedCourse.multiSession) {
-      if (!formData.preferredTime || !formData.setSchedule) {
+      if (!upcomingCourseCycles(formData.preferredTime).some(({ startDate }) => startDate === formData.setSchedule)) {
         alert("Please select a valid class schedule.");
         return false;
       }
     } else {
       if (
         !formData.selectedDate ||
-        !formData.selectedStartTime ||
-        !formData.selectedEndTime
+        loadingAvailability ||
+        !availableSlots.some((slot) =>
+          slot.start_time === formData.selectedStartTime &&
+          slot.end_time === formData.selectedEndTime &&
+          isTrainingSlot(slot)
+        )
       ) {
         alert(
           "Please select an available date and time."
@@ -414,13 +347,13 @@ const BartendingCourse = () => {
       }
 
       if (
-        !isWithinBookingCutoff(
+        !hasBookingLeadTime(
           formData.selectedDate,
           formData.selectedStartTime
         )
       ) {
         alert(
-          "This course must be booked at least 24 hours in advance."
+          "This course must be booked at least 12 hours in advance."
         );
         return false;
       }
@@ -432,12 +365,18 @@ const BartendingCourse = () => {
   const handleSubmit = async () => {
     if (!validateBeforeConfirm()) return;
 
-    const cycleStartDate = selectedCourse.multiSession
-      ? getCycleStartDate()
-      : formData.selectedDate;
+    const cycle = selectedCourse.multiSession
+      ? upcomingCourseCycles(formData.preferredTime).find(({ startDate }) => startDate === formData.setSchedule)
+      : null;
+    if (selectedCourse.multiSession && !cycle) {
+      alert("Please select an upcoming class schedule.");
+      return;
+    }
 
-    const scheduleLabel = selectedCourse.multiSession
-      ? formData.setSchedule
+    const cycleStartDate = cycle ? cycle.startDate : formData.selectedDate;
+
+    const scheduleLabel = cycle
+      ? cycle.label
       : `${formData.selectedDate} ${formatTime(
           formData.selectedStartTime
         )}`;
@@ -537,20 +476,11 @@ const BartendingCourse = () => {
         setSchedule: scheduleLabel,
 
         time: selectedCourse.multiSession
-          ? formData.preferredTime ===
-            "WEEKDAYS_EVENING"
-            ? "18:00:00"
-            : "12:00:00"
+          ? COURSE_TRACKS[formData.preferredTime].start
           : formData.selectedStartTime,
 
         end_time: selectedCourse.multiSession
-          ? formData.preferredTime ===
-            "WEEKDAYS_EVENING"
-            ? "21:00:00"
-            : formData.preferredTime ===
-              "WEEKENDS"
-            ? "18:30:00"
-            : "15:00:00"
+          ? COURSE_TRACKS[formData.preferredTime].end
           : formData.selectedEndTime,
 
         fullName: formData.fullName,
@@ -716,7 +646,7 @@ if (checkoutUrl) {
             {!selectedCourse.multiSession && (
               <p>
                 <strong>Booking Notice:</strong>{" "}
-                Must be booked at least 24 hours in advance.
+                Must be booked at least 12 hours in advance.
               </p>
             )}
           </div>
@@ -823,22 +753,14 @@ if (checkoutUrl) {
                   Select
                 </option>
 
-                <option value="WEEKDAYS_DAY">
-                  Weekdays 12:00pm - 3:00pm
-                </option>
-
-                <option value="WEEKDAYS_EVENING">
-                  Weekdays 6:00pm - 9:00pm
-                </option>
-
-                <option value="WEEKENDS">
-                  Saturdays 12:00pm - 6:30pm
-                </option>
+                {Object.entries(COURSE_TRACKS).map(([trackCode, track]) => (
+                  <option key={trackCode} value={trackCode}>{track.label}</option>
+                ))}
               </select>
             </label>
 
             <label>
-              Which upcoming class cycle would you like to enroll? *
+              Choose an upcoming class cycle (Eastern time) *
               <select
                 name="setSchedule"
                 value={formData.setSchedule}
@@ -854,15 +776,8 @@ if (checkoutUrl) {
                     : "Select class days first"}
                 </option>
 
-                {generateClassCycles(
-                  formData.preferredTime
-                ).map((cycle, idx) => (
-                  <option
-                    key={idx}
-                    value={cycle}
-                  >
-                    {cycle}
-                  </option>
+                {cycles.map(({ startDate, label }) => (
+                  <option key={startDate} value={startDate}>{label}</option>
                 ))}
               </select>
             </label>
@@ -876,16 +791,13 @@ if (checkoutUrl) {
                 name="selectedDate"
                 value={formData.selectedDate}
                 onChange={handleInputChange}
-                min={format(
-                  addDays(new Date(), 1),
-                  "yyyy-MM-dd"
-                )}
+                min={miamiDate()}
                 required
               />
             </label>
 
             <label>
-              Available Time *
+              Available Time (Eastern) *
               <select
                 name="selectedStartTime"
                 value={
@@ -1086,7 +998,7 @@ if (checkoutUrl) {
                       Class Schedule:
                     </strong>{" "}
                     {
-                      formData.setSchedule
+                      selectedCycle?.label
                     }
                   </p>
 
@@ -1209,3 +1121,4 @@ if (checkoutUrl) {
 };
 
 export default BartendingCourse;
+

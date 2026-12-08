@@ -2,6 +2,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import axios from "axios";
+import { COURSE_TRACKS, TRAINING_SLOT_MINUTES, trainingEndTime } from "../../../courseSchedule";
 
 const API_URL = process.env.REACT_APP_API_URL || "http://localhost:3001";
 const TZ = "America/New_York";
@@ -137,77 +138,16 @@ function fmtWhen(dateStr, startStr, endStr, tz) {
   }
 }
 
-function nextMonday() {
-  const now = new Date();
-  const base = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 12)
-  );
-  const day = base.getUTCDay();
-  const offset = (8 - day) % 7 || 7;
-  return addDays(base, offset);
-}
-
-function nextSaturday() {
-  const now = new Date();
-  const base = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 12)
-  );
-  const day = base.getUTCDay();
-  const offset = (6 - day + 7) % 7;
-  return addDays(base, offset);
-}
-
-function generateCourseSessions(cycleStartYMD, preferredTime) {
-  const pref = String(preferredTime || "").trim().toLowerCase();
-
-  const isSaturday =
-    pref.includes("weekend") ||
-    pref.includes("saturday") ||
-    pref.includes("weekends");
-
-  const isWeekdayDay =
-    pref.includes("12") ||
-    pref.includes("noon") ||
-    pref.includes("day") ||
-    pref.includes("afternoon") ||
-    pref.includes("weekdays_day");
-
-  let startDate = parseYMD(cycleStartYMD);
-
-  if (!startDate) {
-    startDate = isSaturday ? nextSaturday() : nextMonday();
+function courseTrackFor(preference, time) {
+  const value = String(preference || "").trim();
+  if (Object.hasOwn(COURSE_TRACKS, value)) return COURSE_TRACKS[value];
+  if (/weekend|saturday/i.test(value)) return COURSE_TRACKS.WEEKENDS;
+  if (/evening|night|6:00|6\s*pm/i.test(value)) return COURSE_TRACKS.WEEKDAYS_EVENING;
+  if (/noon|12:00|12\s*pm|afternoon/i.test(value) || /^12:/.test(time)) {
+    return COURSE_TRACKS.WEEKDAYS_DAY;
   }
-
-  if (isSaturday) {
-    return Array.from({ length: 8 }, (_, i) => {
-      const d = addDays(startDate, i * 7);
-
-      return {
-        index: i + 1,
-        date: toYMD(d),
-        time: "12:00:00",
-        end_time: "18:30:00",
-        title: `Bartending Course - Class ${i + 1}`,
-      };
-    });
-  }
-
-  const offsets = [0, 1, 2, 3, 7, 8, 9, 10];
-
-  const startTime = isWeekdayDay ? "12:00:00" : "18:00:00";
-  const endTime = isWeekdayDay ? "15:00:00" : "21:00:00";
-
-  return offsets.map((offset, i) => {
-    const d = addDays(startDate, offset);
-
-    return {
-      index: i + 1,
-      date: toYMD(d),
-      time: startTime,
-      end_time: endTime,
-      title: `Bartending Course - Class ${i + 1}`,
-    };
-  });
+  if (/weekday/i.test(value) || /^18:/.test(time)) return COURSE_TRACKS.WEEKDAYS_EVENING;
+  return null;
 }
 
 const norm = (s) => String(s || "").trim().toLowerCase();
@@ -258,6 +198,9 @@ export default function ClientSchedulingSuccess() {
   const preferredTimeParam = searchParams.get("preferredTime") || "";
   const courseTrackParam = searchParams.get("courseTrack") || "";
   const courseParam = searchParams.get("course") || "";
+  const rawCourseCode = searchParams.get("courseCode") || "";
+  const redirectCourseCode = ["READY-24", "RAS", "RAS-MGR"].includes(rawCourseCode)
+    ? rawCourseCode : "";
   const nameParam = searchParams.get("name") || "";
 
   const pendingAppointment = useMemo(() => {
@@ -279,8 +222,15 @@ export default function ClientSchedulingSuccess() {
   }, []);
 
   function mergeFromLocalAndURL() {
-    const b = pendingAppointment || {};
-    const c = pendingCourse || {};
+    const b = pendingAppointment && (!redirectCourseCode || (
+      pendingAppointment.courseCode === redirectCourseCode &&
+      (!dateParam || pendingAppointment.date === dateParam) &&
+      (!timeParam || pendingAppointment.time === timeParam)
+    )) ? pendingAppointment : {};
+    const c = pendingCourse && (!redirectCourseCode || (
+      pendingCourse.courseCode === redirectCourseCode &&
+      (!dateParam || pendingCourse.cycleStart === dateParam)
+    )) ? pendingCourse : {};
 
     const emailFallback = (
       emailParam ||
@@ -321,7 +271,7 @@ export default function ClientSchedulingSuccess() {
       ...c,
       ...b,
       title:
-        (b.title || c.title || titleParam || itemNameParam || "").trim() ||
+        ((redirectCourseCode && titleParam) || b.title || c.title || titleParam || itemNameParam || "").trim() ||
         "Bartending Course",
       client_name: (
         b.client_name ||
@@ -357,7 +307,7 @@ export default function ClientSchedulingSuccess() {
       description: b.description || c.description || "",
 
       // Training-course metadata survives the Square redirect through localStorage.
-      courseCode: b.courseCode || c.courseCode || "",
+      courseCode: redirectCourseCode || b.courseCode || c.courseCode || "",
       courseName: b.courseName || c.courseName || "",
       courseHours: Number(b.courseHours || c.courseHours || 0) || 0,
       curriculumVersion:
@@ -427,12 +377,16 @@ export default function ClientSchedulingSuccess() {
       const email = (base?.client_email || "").trim();
       if (!date || !email) return null;
 
+      const trainingTitle = {
+        RAS: "Responsible Alcohol Service",
+        "RAS-MGR": "Responsible Vendor Manager Training",
+      }[base?.courseCode];
       const existing = await lookupExisting({
-        title: base?.title,
+        title: trainingTitle || base?.title,
         client_email: email,
         date,
         time: base?.time,
-      });
+      }, { exact: Boolean(trainingTitle) });
 
       if (existing) {
         setResult({
@@ -666,18 +620,14 @@ export default function ClientSchedulingSuccess() {
         deriveCycleStartYMD(base.setSchedule) ||
         base.date;
 
-      const sessions = generateCourseSessions(
-        cycleStart || "",
-        base.courseTrack || base.preferredTime || ""
-      );
-
-      const first = sessions[0];
-
-      if (!first?.date || !first?.time) {
+      const track = courseTrackFor(base.courseTrack || base.preferredTime, base.time);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(cycleStart || "") || !track) {
         throw new Error(
           "Ready Bar Course finalize: missing class-cycle details."
         );
       }
+
+      const first = { date: cycleStart, time: track.start, end_time: track.end };
 
       const createResp = await axios.post(`${API_URL}/appointments`, {
         title: "Bartending Course",
@@ -756,11 +706,11 @@ export default function ClientSchedulingSuccess() {
     ) {
       requireBasicsOrThrow(base, "Training course finalize");
 
-      const actualCourseTitle =
-        base.courseName ||
-        (resolvedCourseCode === "RAS-MGR"
-          ? "Responsible Vendor Manager Training"
-          : "Responsible Alcohol Service");
+      const actualCourseTitle = resolvedCourseCode === "RAS-MGR"
+        ? "Responsible Vendor Manager Training"
+        : "Responsible Alcohol Service";
+      const endTime = trainingEndTime(base.time);
+      if (!endTime) throw new Error("Training course finalize: invalid start time.");
 
       const created = await createOrFindAppointment({
         title: actualCourseTitle,
@@ -770,7 +720,7 @@ export default function ClientSchedulingSuccess() {
 
         date: base.date,
         time: base.time,
-        end_time: base.end_time,
+        end_time: endTime,
 
         status: "confirmed",
         payment_method: "Square",
@@ -784,7 +734,7 @@ export default function ClientSchedulingSuccess() {
         course: true,
         courseCode: resolvedCourseCode,
         courseName: actualCourseTitle,
-        courseHours: Number(base.courseHours || 3) || 3,
+        courseHours: TRAINING_SLOT_MINUTES / 60,
         curriculumVersion: base.curriculumVersion || "",
 
         preferredTime: base.preferredTime,
@@ -796,7 +746,7 @@ export default function ClientSchedulingSuccess() {
           base.description ||
           `Client booked ${actualCourseTitle}`,
         checkout_reference: checkoutReference,
-      });
+      }, { training: true });
 
       if (!created) {
         throw new Error(
@@ -809,7 +759,7 @@ export default function ClientSchedulingSuccess() {
           ...base,
           courseCode: resolvedCourseCode,
           courseName: actualCourseTitle,
-          courseHours: Number(base.courseHours || 3) || 3,
+          courseHours: TRAINING_SLOT_MINUTES / 60,
         },
         created,
         paidAmount
@@ -820,7 +770,7 @@ export default function ClientSchedulingSuccess() {
         title: actualCourseTitle,
         date: created.date || base.date,
         start: created.time || base.time,
-        end: created.end_time || base.end_time,
+        end: created.end_time || endTime,
         amount: Number(base.price || paidAmount || 0) || 0,
       });
 
@@ -866,9 +816,13 @@ export default function ClientSchedulingSuccess() {
     }
   }
 
-  async function createOrFindAppointment(payload) {
-    const existing = await lookupExisting(payload);
-    if (existing) return existing;
+  async function createOrFindAppointment(payload, { training = false } = {}) {
+    // Training relies on the server's client + date + time + title uniqueness.
+    // A different booking by the same client on that day cannot satisfy it.
+    if (!training) {
+      const existing = await lookupExisting(payload);
+      if (existing) return existing;
+    }
 
     const resp = await axios.post(`${API_URL}/appointments`, {
       ...payload,
@@ -882,7 +836,7 @@ export default function ClientSchedulingSuccess() {
     throw new Error("Could not create appointment from payment.");
   }
 
-  async function lookupExisting(payload) {
+  async function lookupExisting(payload, { exact = false } = {}) {
     const date = payload?.date;
     const email = (payload?.client_email || "").trim();
     if (!date || !email || String(date).includes(" - ")) return null;
@@ -904,8 +858,10 @@ export default function ClientSchedulingSuccess() {
             norm(x.time) === timeN &&
             norm(x.title) === titleN
         ) ||
-        list.find((x) => norm(x.client_email) === emailN && norm(x.time) === timeN) ||
-        list.find((x) => norm(x.client_email) === emailN);
+        (!exact && (
+          list.find((x) => norm(x.client_email) === emailN && norm(x.time) === timeN) ||
+          list.find((x) => norm(x.client_email) === emailN)
+        ));
 
       return match ? coalesceFromServer(match) : null;
     } catch {
@@ -1047,3 +1003,4 @@ export default function ClientSchedulingSuccess() {
     </div>
   );
 }
+
