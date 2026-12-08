@@ -1,12 +1,14 @@
-import React from "react";
+import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import "../../../RB.css";
 
 import useSitePageContent from "../../../hooks/useSitePageContent";
 import PageSEO from "../../PageSEO";
+import { COURSE_TRACKS, upcomingCourseCycles } from "../../../courseSchedule";
 
 const BartendingCourses = () => {
   const { loading, seo } = useSitePageContent("bartending_course");
+  const [scheduleTrack, setScheduleTrack] = useState("WEEKDAYS_EVENING");
 
   if (loading) return <p>Loading...</p>;
 
@@ -75,22 +77,30 @@ const BartendingCourses = () => {
         <br />
 
         <div className="class-schedule">
-          <h3>Course Schedule</h3>
-
+          <h3>Upcoming Ready Bar Course Dates</h3>
+          <p>All times are Eastern. Choose a date range to open the enrollment form.</p>
+          <label>
+            Class schedule{" "}
+            <select value={scheduleTrack} onChange={(event) => setScheduleTrack(event.target.value)}>
+              {Object.entries(COURSE_TRACKS).map(([code, track]) => (
+                <option key={code} value={code}>{track.label}</option>
+              ))}
+            </select>
+          </label>
+          <p>{scheduleTrack === "WEEKENDS"
+            ? "4 Saturdays with a 30-minute break each day"
+            : "8 classes over two weeks"}</p>
           <ul>
-            <h3>2 Weeks</h3>
-
-            <li>
-              Weekdays (Mon-Thurs): 12:00pm - 3:00pm |
-              6:00pm - 9:00pm
-            </li>
-
-            <h3>1 Month</h3>
-
-            <li>
-              Saturdays: 12:00pm - 6:30pm (30-min
-              break)
-            </li>
+            {upcomingCourseCycles(scheduleTrack).map(({ startDate, label }) => (
+              <li key={startDate}>
+                <Link
+                  to={`/bartending-course?course=READY-24&track=${scheduleTrack}&start=${startDate}`}
+                  className="link-style"
+                >
+                  {label}
+                </Link>
+              </li>
+            ))}
           </ul>
         </div>
       </section>
@@ -119,7 +129,7 @@ const BartendingCourses = () => {
           </p>
 
           <p>
-            With 8 three-hour classes, you’ll gain
+            Across 24 hours of training, you’ll gain
             hands-on experience in mixology, free
             pouring, cocktail preparation, bartending
             techniques, wine and beer service,
@@ -426,3 +436,4 @@ const BartendingCourses = () => {
 };
 
 export default BartendingCourses;
+

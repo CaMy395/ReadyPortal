@@ -56,6 +56,7 @@ import { createContentStudio } from './services/contentStudio.js';
 import { createInstagramConnection } from './services/instagramConnection.js';
 import instagramConnectionRouter from './routes/instagramConnection.js';
 import { requestedSlot, selectedSlotAvailable } from './services/appointmentAvailability.js';
+import { TRAINING_AVAILABILITY_TYPE, TRAINING_COURSES, courseSessionOffsets, trainingCode, trainingEndTime, isTrainingSlot } from './services/trainingSchedule.js';
 import { canClaimMainGig } from '../frontend/src/utils/gigEligibility.mjs';
 
 
@@ -14692,6 +14693,13 @@ app.post('/api/create-payment-link', async (req, res) => {
     if (flow === 'appointment' && requiresVenueConfirmation(appointmentData)) {
       return res.status(409).json({ error: 'Groups over 10 require Elegance Banquet Hall availability confirmation. Submit an availability request before payment.' });
     }
+    const standaloneTraining = flow === 'appointment' && trainingCode(appointmentData?.courseCode, appointmentData?.title);
+    if (standaloneTraining && (
+      !isTrainingSlot(appointmentData.time, appointmentData.end_time) ||
+      !await selectedSlotAvailable(pool, { ...appointmentData, title: TRAINING_AVAILABILITY_TYPE })
+    )) {
+      return res.status(409).json({ error: 'This three-hour training slot is no longer available. Choose another date or time before payment.' });
+    }
     if(flow==='appointment' && appointmentData?.calendarFirst && !await selectedSlotAvailable(pool,{...appointmentData,title:normalizeBookingType(appointmentData.title)})) {
       return res.status(409).json({error:'This date and time are no longer available. Please choose another time before payment.'});
     }
@@ -14861,7 +14869,12 @@ if (flow === "appointment" && appointmentData && !isBarCoursePayment) {
     // Appointment params
     // Appointment params
 if (flow === "appointment") {
-  if (appointmentData?.title) q.set("title", appointmentData.title);
+  if (standaloneTraining) {
+    q.set("title", TRAINING_COURSES[standaloneTraining]);
+    q.set("courseCode", standaloneTraining);
+  } else if (appointmentData?.title) {
+    q.set("title", appointmentData.title);
+  }
 
   if (appointmentData?.date) q.set("date", appointmentData.date);
   if (appointmentData?.time) q.set("time", appointmentData.time);
@@ -15677,7 +15690,7 @@ app.post('/api/expenses', async (req, res) => {
 });
 
 
-// CREATE (single appt or 8-session Bartending Course)
+// CREATE (single appt or a multi-session Bartending Course)
 app.post('/appointments', async (req, res) => {
   try {
     if (requiresVenueConfirmation(req.body)) {
@@ -15692,6 +15705,7 @@ app.post('/appointments', async (req, res) => {
       date,
       time,
       end_time,
+      courseCode,
       preferredTime,
       setSchedule,
       courseTrack,
@@ -15755,7 +15769,8 @@ app.post('/appointments', async (req, res) => {
 
     if (!finalClientName) finalClientName = finalClientEmail;
 
-    const isBarCourse = /Bartending Course/i.test(title);
+    const standaloneTraining = trainingCode(courseCode, title);
+    const isBarCourse = !standaloneTraining && /Bartending Course/i.test(title);
 
 if (!title || !finalClientEmail) {
   return res.status(400).json({
@@ -15791,8 +15806,13 @@ if (isBarCourse && !date) {
     };
 
     const formattedTime = norm(time);
-    const formattedEndTime = /^(Bartender Interview|Server Interview|Auditions for Bartender|Interview for Server Roles)/i.test(title)
+    const formattedEndTime = standaloneTraining ? trainingEndTime(formattedTime)
+      : /^(Bartender Interview|Server Interview|Auditions for Bartender|Interview for Server Roles)/i.test(title)
       ? moment(time, 'HH:mm:ss').add(1, 'hour').format('HH:mm:ss') : norm(end_time);
+
+    if (standaloneTraining && !formattedEndTime) {
+      return res.status(400).json({ error: "Choose a valid start time for the three-hour training." });
+    }
 
     // Apply the 12-hour rule only to normal client bookings.
 // Admin-created and automatic post-payment appointments may bypass it.
@@ -16263,10 +16283,7 @@ if (resolvedCourseTrack === "WEEKENDS") {
   courseEndTime = "21:00:00";
 }
 
-    const offs =
-      resolvedCourseTrack === "WEEKENDS"
-        ? [0, 7, 14, 21, 28, 35, 42, 49]
-        : [0, 1, 2, 3, 7, 8, 9, 10];
+    const offs = courseSessionOffsets(resolvedCourseTrack);
 
     console.log("🍸 Bartending course scheduling:", {
       rawDate: date,
@@ -16277,20 +16294,22 @@ if (resolvedCourseTrack === "WEEKENDS") {
       startDate: toISO(startDate),
       pattern:
         resolvedCourseTrack === "WEEKENDS"
-          ? "8 Saturdays"
+          ? "4 Saturdays"
           : "Weekday 2-week block",
     });
 
-    const sessionDates = offs.map(
-      (o) => new Date(startDate.getTime() + o * 86400000)
-    );
+    const sessionDates = offs.map((offset) => {
+      const sessionDate = new Date(startDate);
+      sessionDate.setDate(sessionDate.getDate() + offset);
+      return sessionDate;
+    });
 
     const clientConn = await pool.connect();
 
     try {
       await clientConn.query('BEGIN');
 
-      for (let i = 0; i < 8; i++) {
+      for (let i = 0; i < sessionDates.length; i++) {
         const clsTitle = `${title
           .replace(/\bClass\s*\d+\b/gi, '')
           .trim()} - Class ${i + 1}`;
@@ -18039,7 +18058,9 @@ app.get('/availability', async (req, res) => {
         return !overlaps; // Only keep slots that don't overlap
       });
   
-      res.json(filteredSlots);
+      res.json(appointmentType.toLowerCase() === TRAINING_AVAILABILITY_TYPE.toLowerCase()
+        ? filteredSlots.filter(slot => isTrainingSlot(slot.start_time, slot.end_time))
+        : filteredSlots);
   
     } catch (error) {
       console.error("❌ Error fetching availability:", error);
