@@ -5,6 +5,7 @@ import moment from 'moment-timezone';
 import Calendar from "react-calendar";
 import "react-calendar/dist/Calendar.css";
 import appointmentTypes from "../../../data/appointmentTypes.json";
+import { REFRESHER_LABEL, REFRESHER_TITLE, refresherTotal } from "../../../trainingPrices.mjs";
 
 import { appointmentFlow, appointmentFlows, readBookingSlot, calendarPath } from '../../../appointmentFlow';
 
@@ -35,6 +36,7 @@ const appointmentTypeAliases = {
 };
 
 const cleanAppointmentTitle = (title = "") => {
+  if (appointmentFlow(title) === "class") return REFRESHER_LABEL;
   return String(title)
     .replace(/\s*\([^)]*@\s*\$?[\d.]+\)/g, "")
     .replace(/\s*,?\s*@\s*\$?[\d.]+/g, "")
@@ -42,6 +44,7 @@ const cleanAppointmentTitle = (title = "") => {
 };
 
 const getBackendAppointmentType = (selectedType = "") => {
+  if (appointmentFlow(selectedType) === "class") return REFRESHER_TITLE;
   if (/^Mix N'? Sip.*(?:Private|Group|Virtual) Experience$/i.test(selectedType)) {
     return "Mix N' Sip (2 hours, @ $75.00)";
   }
@@ -384,9 +387,13 @@ if(requestId===availabilityRequest.current) setAvailableSlots(finalSlots);
     const selectedTypePrice = getPriceNumber(selectedTypeObj?.price);
     const urlPrice = getPriceNumber(price);
 
-    const requestedAmountDue = isStartApplication ? 0 : urlPrice || selectedTypePrice;
+    const isRefresher = flow === "class";
+    const refresherPrice = refresherTotal(classCount);
+    const requestedAmountDue = isStartApplication ? 0
+      : isRefresher ? refresherPrice : urlPrice || selectedTypePrice;
     const suppliedOrderTotal = getPriceNumber(orderTotalParam);
-    const finalPrice = isStartApplication ? 0 : suppliedOrderTotal || requestedAmountDue;
+    const finalPrice = isStartApplication ? 0
+      : isRefresher ? refresherPrice : suppliedOrderTotal || requestedAmountDue;
 
     const selectedStart =
       !isCourse && slot
@@ -482,7 +489,7 @@ if (isCourse) {
       const paymentResponse = await axios.post(`${apiUrl}/api/create-payment-link`, {
         email: clientEmail,
         amount: amountDueNow,
-        itemName: backendAppointmentType,
+        itemName: isRefresher ? REFRESHER_LABEL : backendAppointmentType,
         appointmentData,
       });
 
@@ -634,7 +641,7 @@ if (isCourse) {
         <h3>{cleanAppointmentTitle(selectedAppointmentType)}</h3>
         <p>{selectedBooking.date} · {formatTime(selectedBooking.start_time)}–{formatTime(selectedBooking.end_time)} Eastern</p>
         <p>{clientName} · {clientEmail}</p>
-        <p>Order total: $ {Number(orderTotalParam || price).toFixed(2)}. Your payment choice and any full-payment requirement within 3 days are applied at checkout.</p>
+        <p>Order total: $ {(flow === "class" ? refresherTotal(classCount) : Number(orderTotalParam || price)).toFixed(2)}. Your payment choice and any full-payment requirement within 3 days are applied at checkout.</p>
         <p>This time is not reserved until your booking is confirmed.</p>
         <button disabled={isBooking || availabilityLoading || !availableSlots.some(slot=>slot.start_time.slice(0,5)===selectedBooking.start_time && slot.end_time.slice(0,5)===selectedBooking.end_time)} onClick={()=>bookAppointment(selectedBooking)}>{isBooking ? "Preparing payment…" : "Continue to Payment"}</button>
         <p><a href={calendarPath(flow)}>Choose another date or time</a></p>

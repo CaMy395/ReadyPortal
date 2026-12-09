@@ -6,12 +6,13 @@ import ChatBox from './ChatBox';
 import { useNavigate, useSearchParams, Navigate } from 'react-router-dom';
 import { readBookingSlot, calendarPath, bookingQuery } from '../../appointmentFlow';
 import BookingSelection from './BookingSelection';
+import { REFRESHER_LABEL, REFRESHER_TITLE, TRAINING_PRICE, refresherTotal } from '../../trainingPrices.mjs';
 
 const BartendingClass = () => {
     const navigate = useNavigate(); // Initialize navigate
   const [bookingParams]=useSearchParams();
   const bookingSlot=readBookingSlot(bookingParams);
-    const appointmentType = "Bartending Class (2 hours, @ $60.00)";
+    const appointmentType = REFRESHER_TITLE;
     const [showModal, setShowModal] = useState(false);
 
     const [formData, setFormData] = useState({
@@ -53,17 +54,18 @@ const BartendingClass = () => {
             setFormData((prev) => ({ ...prev, [name]: value }));
         }
     };
-    const basePricePerClass = 60; // Fixed
-    const getEstimatedTotal = () => {
-        const classCount = parseInt(formData.classCount) || 0;
-        return (classCount * basePricePerClass).toFixed(2);
-    };
+    const basePricePerClass = TRAINING_PRICE.REFRESHER;
+    const getEstimatedTotal = () => refresherTotal(formData.classCount).toFixed(2);
     
     const handleSubmit = async (e) => {
         if (e) e.preventDefault(); // safe
 
         const apiUrl = process.env.REACT_APP_API_URL || 'http://localhost:3001';
         const estimatedTotal = getEstimatedTotal();
+        if (!refresherTotal(formData.classCount)) {
+            alert('Enter the number of classes as a positive whole number.');
+            return;
+        }
 
         try {
             const response=await fetch(`${apiUrl}/api/bartending-classes`, {
@@ -112,7 +114,8 @@ const BartendingClass = () => {
     if(!bookingSlot) return <Navigate to={calendarPath('class')} replace/>;
     return (
         <div className="form-container">
-            <h2>Bartending Classes Inquiry</h2>
+            <h2>{REFRESHER_LABEL}</h2>
+            <p>${basePricePerClass} per two-hour class. No certification.</p>
             <BookingSelection slot={bookingSlot} flow="class"/>
             <form onSubmit={handleSubmit}>
                 <label>
@@ -185,7 +188,9 @@ const BartendingClass = () => {
                     How many classes do you want to book? *
                     <input 
                         type="number"
-                        name="classCount" 
+                        name="classCount"
+                        min="1"
+                        step="1"
                         value={formData.classCount} 
                         onChange={handleInputChange}
                         required

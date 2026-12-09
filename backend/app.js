@@ -58,6 +58,7 @@ import instagramConnectionRouter from './routes/instagramConnection.js';
 import { requestedSlot, selectedSlotAvailable } from './services/appointmentAvailability.js';
 import { TRAINING_AVAILABILITY_TYPE, TRAINING_COURSES, courseSessionOffsets, trainingCode, trainingEndTime, isTrainingSlot } from './services/trainingSchedule.js';
 import { canClaimMainGig } from '../frontend/src/utils/gigEligibility.mjs';
+import { REFRESHER_TITLE, TRAINING_PRICE, refresherTotal } from '../frontend/src/trainingPrices.mjs';
 
 
 const app = express();
@@ -14694,6 +14695,16 @@ app.post('/api/create-payment-link', async (req, res) => {
       return res.status(409).json({ error: 'Groups over 10 require Elegance Banquet Hall availability confirmation. Submit an availability request before payment.' });
     }
     const standaloneTraining = flow === 'appointment' && trainingCode(appointmentData?.courseCode, appointmentData?.title);
+    const isRefresher = flow === 'appointment' && appointmentData?.title === REFRESHER_TITLE;
+    const publicTrainingPrice = standaloneTraining && appointmentData?.source === 'bartending-course'
+      ? TRAINING_PRICE[standaloneTraining]
+      : isRefresher ? refresherTotal(appointmentData.classCount) : null;
+    if (publicTrainingPrice !== null && (
+      !publicTrainingPrice || Number(amount) !== publicTrainingPrice ||
+      Number(appointmentData.price) !== publicTrainingPrice
+    )) {
+      return res.status(409).json({ error: 'The training price has changed. Refresh the page and choose your session again.' });
+    }
     if (standaloneTraining && (
       !isTrainingSlot(appointmentData.time, appointmentData.end_time) ||
       !await selectedSlotAvailable(pool, { ...appointmentData, title: TRAINING_AVAILABILITY_TYPE })
@@ -15892,7 +15903,7 @@ if (!isBarCourse && !isAdminOverride) {
     if (basePrice === 0) {
       if (title.includes('Mix N Sip')) basePrice = 75;
       else if (title.includes('Crafts & Cocktails')) basePrice = 85;
-      else if (title.includes('Bartending Class')) basePrice = 60;
+      else if (title.includes('Bartending Class')) basePrice = TRAINING_PRICE.REFRESHER;
       else if (isBarCourse) basePrice = 500;
     }
 

@@ -4,6 +4,7 @@ import "../../../RB.css";
 
 import useSitePageContent from "../../../hooks/useSitePageContent";
 import PageSEO from "../../PageSEO";
+import { TRAINING_PRICE } from "../../../trainingPrices.mjs";
 import { COURSE_TRACKS, upcomingCourseCycles } from "../../../courseSchedule";
 
 const BartendingCourses = () => {
@@ -158,7 +159,7 @@ const BartendingCourses = () => {
           </p>
 
           <p>
-            <strong>Course Price:</strong> $500
+            <strong>Course Price:</strong> ${TRAINING_PRICE["READY-24"]}
           </p>
 
           <p>For course disclaimers see below.</p>
@@ -213,6 +214,9 @@ const BartendingCourses = () => {
           <p>
             <strong>Course Length:</strong> 3 Hours
           </p>
+
+          <p><strong>Course Price:</strong> ${TRAINING_PRICE["RAS"]}</p>
+          <p><strong>Credential:</strong> Certificate of completion upon passing</p>
 
           <p>
             <strong>Curriculum:</strong>{" "}
@@ -270,6 +274,8 @@ const BartendingCourses = () => {
             <strong>Course Length:</strong> 3 Hours
           </p>
 
+          <p><strong>Course Price:</strong> ${TRAINING_PRICE["RAS-MGR"]}</p>
+
           <p>
             <strong>Curriculum:</strong>{" "}
             FL-RVM-2026.1
@@ -310,6 +316,9 @@ const BartendingCourses = () => {
           you to practice and perfect your skills
           under the guidance of our instructors.
         </p>
+
+        <p><strong>Class Price:</strong> ${TRAINING_PRICE.REFRESHER} per class</p>
+        <p><strong>Credential:</strong> No certification</p>
 
         <p>
           Disclaimer: This class does not use real
@@ -393,7 +402,7 @@ const BartendingCourses = () => {
 
         <ul>
           <li>Hands-on experience</li>
-          <li>Certificate of Completion</li>
+          <li>Ready Bartending certification upon meeting the passing requirements</li>
           <li>
             Opportunity to be considered for Ready
             Bartending staffing opportunities

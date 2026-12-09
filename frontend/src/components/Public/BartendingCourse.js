@@ -5,6 +5,7 @@ import { useSearchParams } from "react-router-dom";
 import "../../App.css";
 import ChatBox from "./ChatBox";
 import axios from "axios";
+import { TRAINING_PRICE } from "../../trainingPrices.mjs";
 import {
   COURSE_TRACKS, TRAINING_AVAILABILITY_TYPE, hasBookingLeadTime,
   isTrainingSlot, miamiDate, upcomingCourseCycles,
@@ -16,7 +17,7 @@ const COURSE_CONFIG = {
     name: "The Ready Bar Course",
     appointmentType: "Bartending Course",
     hours: 24,
-    price: 500,
+    price: TRAINING_PRICE["READY-24"],
     curriculumVersion: "FL-RAS-2026.1",
     allowAddons: true,
     multiSession: true,
@@ -30,7 +31,7 @@ const COURSE_CONFIG = {
     name: "Responsible Alcohol Service",
     appointmentType: TRAINING_AVAILABILITY_TYPE,
     hours: 3,
-    price: 50,
+    price: TRAINING_PRICE["RAS"],
     curriculumVersion: "FL-RAS-2026.1",
     allowAddons: false,
     multiSession: false,
@@ -44,7 +45,7 @@ const COURSE_CONFIG = {
     name: "Responsible Vendor Manager Training",
     appointmentType: TRAINING_AVAILABILITY_TYPE,
     hours: 3,
-    price: 75,
+    price: TRAINING_PRICE["RAS-MGR"],
     curriculumVersion: "FL-RVM-2026.1",
     allowAddons: false,
     multiSession: false,
