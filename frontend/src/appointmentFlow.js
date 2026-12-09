@@ -1,7 +1,9 @@
+import { REFRESHER_TITLE } from "./trainingPrices.mjs";
+
 export const appointmentFlows = {
   crafts: { path:'/craft-cocktails',title:'Crafts & Cocktails (2 hours, @ $85.00)' },
   mix: { path:'/mix-n-sip',title:"Mix N' Sip (2 hours, @ $75.00)" },
-  class: { path:'/bartending-classes',title:'Bartending Class (2 hours, @ $60.00)' },
+  class: { path:'/bartending-classes',title: REFRESHER_TITLE },
 };
 export function appointmentFlow(type='') {
   if (/^Crafts & Cocktails/i.test(type)) return 'crafts';
