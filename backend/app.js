@@ -18106,6 +18106,7 @@ app.get('/api/profits', async (req, res) => {
         type,
         created_at,
         paid_at,
+        COALESCE(paid_at, created_at)::date::text AS report_date,
         quote_id,
         service_amount,
         gross_amount,

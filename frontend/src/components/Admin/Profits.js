@@ -5,6 +5,8 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { FaArrowDown, FaArrowUp, FaChartLine, FaSearch, FaWallet } from 'react-icons/fa';
 import '../../App.css';
 
+const getReportDate = profit => String(profit.report_date || profit.paid_at || profit.created_at || '').slice(0, 10);
+
 const Profits = () => {
   const [profits, setProfits] = useState([]);
   const [filteredProfits, setFilteredProfits] = useState([]);
@@ -59,22 +61,6 @@ const Profits = () => {
     return Number.isNaN(n) ? 0 : n;
   }, []);
 
-  const startOfDay = useCallback((yyyyMmDd) => {
-    if (!yyyyMmDd) return null;
-    const d = new Date(yyyyMmDd);
-    if (Number.isNaN(d.getTime())) return null;
-    d.setHours(0, 0, 0, 0);
-    return d;
-  }, []);
-
-  const endOfDay = useCallback((yyyyMmDd) => {
-    if (!yyyyMmDd) return null;
-    const d = new Date(yyyyMmDd);
-    if (Number.isNaN(d.getTime())) return null;
-    d.setHours(23, 59, 59, 999);
-    return d;
-  }, []);
-
   const fetchProfits = useCallback(async () => {
     try {
       setLoading(true);
@@ -117,16 +103,10 @@ const Profits = () => {
       });
     }
 
-    const start = startOfDay(startDate);
-    const end = endOfDay(endDate);
-
-    if (start || end) {
+    if (startDate || endDate) {
       result = result.filter((p) => {
-        const d = getEffectiveDate(p);
-        if (!d) return false;
-        if (start && d < start) return false;
-        if (end && d > end) return false;
-        return true;
+        const date = getReportDate(p);
+        return date && (!startDate || date >= startDate) && (!endDate || date <= endDate);
       });
     }
 
@@ -137,7 +117,7 @@ const Profits = () => {
     });
 
     setFilteredProfits(result);
-  }, [profits, searchCategory, startDate, endDate, getEffectiveDate, startOfDay, endOfDay]);
+  }, [profits, searchCategory, startDate, endDate, getEffectiveDate]);
 
   const totals = useMemo(() => {
     let income = 0;
@@ -353,7 +333,7 @@ const Profits = () => {
             </thead>
             <tbody>
               {filteredProfits.map((p) => {
-                const d = getEffectiveDate(p);
+                const date = getReportDate(p);
                 const isEditing = editingId === p.id;
                 const isDeleting = deletingId === p.id;
 
@@ -398,7 +378,7 @@ const Profits = () => {
                       )}
                     </td>
 
-                    <td>{d ? d.toLocaleString() : '-'}</td>
+                    <td>{date || '-'}</td>
 
                     <td><RowActions label={`Payment actions`} inline={isEditing}>
                       {isEditing ? (
