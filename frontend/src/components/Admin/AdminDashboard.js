@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState, useCallback } from "react";
 import { Link } from "react-router-dom";
+import { getReportDate } from "./profitReportDate";
 import { ArrowUpRight, CalendarClock, CalendarDays, Car, CheckCircle2, ClipboardList, DollarSign, Inbox, QrCode, TrendingDown, TrendingUp } from "lucide-react";
 
 const AdminDashboard = ({ canViewFinance = false }) => {
@@ -37,13 +38,6 @@ const AdminDashboard = ({ canViewFinance = false }) => {
   /* ============================
      Helpers (mirrors Profits.js)
   ============================ */
-  const getEffectiveDate = useCallback((profit) => {
-    const raw = profit?.paid_at || profit?.created_at;
-    if (!raw) return null;
-    const d = new Date(raw);
-    return Number.isNaN(d.getTime()) ? null : d;
-  }, []);
-
   const parseAmount = useCallback((val) => {
     const n = parseFloat(String(val ?? "").replace(/[$,]/g, ""));
     return Number.isNaN(n) ? 0 : n;
@@ -55,23 +49,6 @@ const AdminDashboard = ({ canViewFinance = false }) => {
     const mm = String(d.getMonth() + 1).padStart(2, "0");
     const dd = String(d.getDate()).padStart(2, "0");
     return `${yyyy}-${mm}-${dd}`;
-  }, []);
-
-  // same as Profits.js: startOfDay / endOfDay using local time
-  const startOfDay = useCallback((yyyyMmDd) => {
-    if (!yyyyMmDd) return null;
-    const d = new Date(yyyyMmDd);
-    if (Number.isNaN(d.getTime())) return null;
-    d.setHours(0, 0, 0, 0);
-    return d;
-  }, []);
-
-  const endOfDay = useCallback((yyyyMmDd) => {
-    if (!yyyyMmDd) return null;
-    const d = new Date(yyyyMmDd);
-    if (Number.isNaN(d.getTime())) return null;
-    d.setHours(23, 59, 59, 999);
-    return d;
   }, []);
 
   const money = (n) => `$${(Number.isFinite(n) ? n : 0).toFixed(2)}`;
@@ -292,37 +269,29 @@ const AdminDashboard = ({ canViewFinance = false }) => {
         const future = new Date(now);
         future.setDate(future.getDate() + 7);
         const endDateStr = toDateInputValue(future);
-        const start = startOfDay(startDateStr);
-        const end = endOfDay(endDateStr);
 
         // 4) filter EXACTLY like Profits.js (effective date within range)
         const filtered = rows.filter((p) => {
-          const d = getEffectiveDate(p);
-          if (!d) return false;
-          if (start && d < start) return false;
-          if (end && d > end) return false;
-          return true;
+          const date = getReportDate(p);
+          return date >= startDateStr && date <= endDateStr;
         });
 
         // 5) totals EXACTLY like Profits.js
         let income = 0;
         let expense = 0;
 
-        // also compute month slices + chart within the SAME filtered set
-        const year = now.getFullYear();
-        const month = now.getMonth();
+        const currentMonth = toDateInputValue(now).slice(0, 7);
 
         let incM = 0;
         let expM = 0;
         let incMCount = 0;
-
-        const monthlyIncome = Array(12).fill(0);
 
         filtered.forEach((p) => {
           const amount = parseAmount(p.amount);
           const tt = String(p.type || "").toLowerCase().trim();
 
           const isIncome = tt.includes("income");
+          const netIncome = isIncome ? parseAmount(p.net_amount ?? p.amount) : amount;
           const isExpense =
             tt.includes("expense") ||
             tt.includes("staff payment") ||
@@ -330,7 +299,7 @@ const AdminDashboard = ({ canViewFinance = false }) => {
             tt.includes("pay out");
 
           if (tt === 'expense_refund') expense -= Math.abs(amount);
-          else if (isIncome) income += amount;
+          else if (isIncome) income += netIncome;
           else if (isExpense) expense += Math.abs(amount);
           else {
             if (amount < 0) expense += Math.abs(amount);
@@ -338,12 +307,11 @@ const AdminDashboard = ({ canViewFinance = false }) => {
           }
 
           // Month slices (must use effective date)
-          const d = getEffectiveDate(p);
-          if (d && d.getFullYear() === year && d.getMonth() === month) {
+          if (getReportDate(p).slice(0, 7) === currentMonth) {
             if (tt === 'expense_refund') expM -= Math.abs(amount);
             else if (isIncome) {
-              incM += amount;
-              if (amount > 0) incMCount += 1;
+              incM += netIncome;
+              if (netIncome > 0) incMCount += 1;
             } else if (isExpense) {
               expM += Math.abs(amount);
             } else {
@@ -355,12 +323,6 @@ const AdminDashboard = ({ canViewFinance = false }) => {
             }
           }
 
-          // Chart: income contributions only (same bucket)
-          const dd = getEffectiveDate(p);
-          if (dd && dd.getFullYear() === year) {
-            if (isIncome && amount > 0) monthlyIncome[dd.getMonth()] += amount;
-            else if (!isExpense && amount > 0) monthlyIncome[dd.getMonth()] += amount;
-          }
         });
 
         const net = income - expense;
@@ -385,7 +347,7 @@ const AdminDashboard = ({ canViewFinance = false }) => {
     };
 
     fetchLedger();
-  }, [apiUrl, canViewFinance, getEffectiveDate, parseAmount, startOfDay, endOfDay, toDateInputValue]);
+  }, [apiUrl, canViewFinance, parseAmount, toDateInputValue]);
 
   /* ============================
      🚗 Mileage

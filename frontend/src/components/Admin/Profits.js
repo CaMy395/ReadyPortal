@@ -5,7 +5,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { FaArrowDown, FaArrowUp, FaChartLine, FaSearch, FaWallet } from 'react-icons/fa';
 import '../../App.css';
 
-const getReportDate = profit => String(profit.report_date || profit.paid_at || profit.created_at || '').slice(0, 10);
+import { getReportDate } from './profitReportDate';
 
 const Profits = () => {
   const [profits, setProfits] = useState([]);
