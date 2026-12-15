@@ -611,17 +611,21 @@ router.patch('/deposit-rules/:id', async (req, res) => {
 router.get("/accounting-transactions", async (req, res) => {
   try {
     await ensureSchema();
-    const limit = Math.min(500, Math.max(1, Number(req.query.limit || 100)));
+    const limit = req.query.export === 'true'
+      ? null
+      : Math.min(500, Math.max(1, Number(req.query.limit || 100)));
     const result = await pool.query(
       `SELECT t.transaction_id,t.transaction_date,t.name,t.merchant_name,t.amount,
        t.pending,t.removed,t.plaid_category,t.app_category,t.review_status,
        t.account_id,t.deposit_kind,t.deposit_source,t.review_note,t.refunded_expense_id,
        t.imported_expense_id,t.linked_profit_id,t.linked_square_payout_id,
        a.name AS account_name,a.mask,a.type AS account_type,a.subtype AS account_subtype,
+       i.institution_name,
        t.raw_json->'personal_finance_category'->>'detailed' AS plaid_category_detail,
        p.description AS linked_profit_description,p.amount AS linked_profit_amount
        FROM plaid_transactions t
        LEFT JOIN plaid_accounts a ON a.account_id=t.account_id
+       LEFT JOIN plaid_items i ON i.item_id=t.item_id
        LEFT JOIN profits p ON p.id=t.linked_profit_id
        WHERE t.removed=FALSE
        ORDER BY (t.review_status='deposit_unmatched') DESC,t.transaction_date DESC,t.created_at DESC LIMIT $1`,

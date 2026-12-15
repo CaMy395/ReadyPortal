@@ -56,7 +56,23 @@ const Transactions = () => {
   const [plaidItems, setPlaidItems] = useState([]);
   const [bankTransactions, setBankTransactions] = useState([]);
   const [bankFilter, setBankFilter] = useState('all');
-  const visibleBankTransactions = bankTransactions.filter(t => bankFilter === 'all' || (bankFilter === 'out' ? Number(t.amount) > 0 : Number(t.amount) < 0));
+  const [bankAccount, setBankAccount] = useState('');
+  const [bankFrom, setBankFrom] = useState('');
+  const [bankTo, setBankTo] = useState('');
+  const [exportingBank, setExportingBank] = useState(false);
+  const [bankExportStatus, setBankExportStatus] = useState('');
+  const bankAccounts = new Map(plaidItems.flatMap(item => (item.accounts || []).map(account => [
+    account.account_id, [item.institution_name, account.name, account.mask].filter(Boolean).join(' · '),
+  ])));
+  const invalidBankRange = bankFrom && bankTo && bankFrom > bankTo;
+  const matchesBankFilters = transaction => {
+    const date = bankDate(transaction.transaction_date);
+    const amount = Number(transaction.amount);
+    return (!bankFrom || date >= bankFrom) && (!bankTo || date <= bankTo)
+      && (!bankAccount || transaction.account_id === bankAccount)
+      && (bankFilter === 'all' || (bankFilter === 'out' ? amount > 0 : amount < 0));
+  };
+  const visibleBankTransactions = bankTransactions.filter(matchesBankFilters);
   const [plaidLoading, setPlaidLoading] = useState(false);
   const [plaidMessage, setPlaidMessage] = useState('');
   const [bankDataLoading, setBankDataLoading] = useState(true);
@@ -194,6 +210,49 @@ const Transactions = () => {
       setBankDataError(error.message);
     } finally {
       setBankDataLoading(false);
+    }
+  };
+
+  const exportBankTransactions = async () => {
+    setExportingBank(true);
+    setBankExportStatus('');
+    try {
+      const response = await fetch(`${API_URL}/api/plaid/accounting-transactions?export=true`, { headers: plaidHeaders() });
+      if (!response.ok) throw new Error('Could not export bank transactions.');
+      const transactions = await response.json();
+      const rows = transactions.filter(matchesBankFilters).map(transaction => ({
+        Date: bankDate(transaction.transaction_date),
+        'Account Name': transaction.account_name || '',
+        'Account Number': transaction.mask || '',
+        'Institution Name': transaction.institution_name || '',
+        Name: transaction.merchant_name || transaction.name || '',
+        Amount: Number(transaction.amount),
+        Description: transaction.name || '',
+        Category: transaction.app_category || '',
+        'Plaid Category': transaction.plaid_category || '',
+        'Credit Category': transaction.deposit_kind || '',
+        Status: transaction.review_status || '',
+        Pending: transaction.pending ? 'Yes' : 'No',
+        'Transaction ID': transaction.transaction_id,
+      })).sort((first, second) => second.Date.localeCompare(first.Date));
+      if (!rows.length) {
+        setBankExportStatus('No synced transactions match these filters.');
+        return;
+      }
+      const csv = Papa.unparse(rows, { escapeFormulae: true });
+      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'readyportal-bank-transactions.csv';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setBankExportStatus(`Exported ${rows.length} transactions.`);
+    } catch {
+      setBankExportStatus('Could not export bank transactions. Try again.');
+    } finally {
+      setExportingBank(false);
     }
   };
 
@@ -574,6 +633,20 @@ const Transactions = () => {
         <h3>All transactions</h3>
         <p>Showing {visibleBankTransactions.length} of {bankTransactions.length} loaded transactions. + means a credit to the account; − means money charged or paid out. A credit to a credit card reduces its balance and is not necessarily income.</p>
         <label>Show transactions <select value={bankFilter} onChange={event => setBankFilter(event.target.value)}><option value="all">All transactions</option><option value="out">Expenses / money out</option><option value="in">Incoming credits / refunds / card payments</option></select></label>
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'end', marginTop: 12 }}>
+          <label>Account <select value={bankAccount} onChange={event => setBankAccount(event.target.value)}>
+            <option value="">All accounts</option>
+            {[...bankAccounts].map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select></label>
+          <label>From <input type="date" value={bankFrom} onChange={event => setBankFrom(event.target.value)} /></label>
+          <label>Through <input type="date" value={bankTo} onChange={event => setBankTo(event.target.value)} /></label>
+          <button type="button" onClick={exportBankTransactions} disabled={exportingBank || bankDataLoading || Boolean(bankDataError || invalidBankRange)}>
+            {exportingBank ? 'Exporting…' : 'Export CSV'}
+          </button>
+        </div>
+        <p>The CSV includes all synced transactions matching these filters. Negative amounts are incoming credits.</p>
+        {invalidBankRange && <p role="alert">The end date must be on or after the start date.</p>}
+        {bankExportStatus && <p role="status">{bankExportStatus}</p>}
         {bankTransactions.length > 0 && (
           <div style={{ overflowX: 'auto', marginTop: 14 }}>
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
