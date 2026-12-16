@@ -411,6 +411,16 @@ const AdminDashboard = ({ canViewFinance = false }) => {
         <article className="admin-kpi-card mileage"><div className="admin-kpi-icon"><Car /></div><div><span>My mileage</span><strong>{Number(mileageTotal).toFixed(2)} mi</strong><small>Round-trip total this year</small></div></article>
       </section>}
 
+      <section className="admin-panel" aria-labelledby="mileage-heading">
+        <div className="admin-panel-heading">
+          <div><h2 id="mileage-heading">My mileage</h2><small>{Number(mileageTotal).toFixed(2)} mi this year</small></div>
+          <Car size={22} />
+        </div>
+        <div style={{ padding: '0 1rem 0.5rem' }}>
+          <LogGigMileage apiUrl={apiUrl} year={currentYear} onLogged={fetchMileage} />
+        </div>
+      </section>
+
       <section className="admin-overview-layout">
         <div className="admin-overview-main">
           <article className="admin-panel admin-task-panel">
@@ -590,7 +600,6 @@ const AdminDashboard = ({ canViewFinance = false }) => {
           <h3>🚗 My Mileage (Round-Trip)</h3>
           <p className="earnings-amount">{Number(mileageTotal).toFixed(2)} mi</p>
           <small>Calculated from your saved address</small>
-          <LogGigMileage apiUrl={apiUrl} year={currentYear} onLogged={fetchMileage} />
         </div>
 
         {/* ROW 3 — ADMIN TOOLS / ANNOUNCEMENTS */}
