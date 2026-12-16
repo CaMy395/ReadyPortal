@@ -103,6 +103,7 @@ const RBLayout = ({ children }) => {
             <div className="dropdown-content">
               <Link to="/rb/staff">Staff</Link>
               <Link to="/rb/apply">Apply</Link>
+              <Link to="/my-bookings">My Bookings</Link>
             </div>
           </div>
         </div>
@@ -195,6 +196,7 @@ const RBLayout = ({ children }) => {
             <div className="rb-mobile-submenu">
               <Link to="/rb/staff" onClick={closeMobileMenu}>Staff</Link>
               <Link to="/rb/apply" onClick={closeMobileMenu}>Apply</Link>
+              <Link to="/my-bookings" onClick={closeMobileMenu}>My Bookings</Link>
             </div>
           )}
         </div>

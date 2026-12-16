@@ -49,6 +49,8 @@ import { createGigPush } from './services/gigPush.js';
 import gigPushRouter from './routes/gigPush.js';
 import { createGigReminders } from './services/gigReminders.js';
 import { createAppointmentTexts } from './services/appointmentTexts.js';
+import { createClientBookingAccess } from './services/clientBookingAccess.js';
+import { sendClientBookingLinkEmail } from './emailService.js';
 import liveVisitorChatRouter from './routes/liveVisitorChat.js';
 import { createLiveVisitorChat } from './services/liveVisitorChat.js';
 import { requireBankingMfa } from './services/bankingMfa.js';
@@ -4494,6 +4496,28 @@ const appointmentTexts = createAppointmentTexts(pool, {
     await db.query(`UPDATE clients SET email_campaign_opt_in=TRUE,email_opt_in_at=NOW()
       WHERE id=$1 AND LOWER(TRIM(email))=$2`, [clientId, email]);
   },
+});
+
+const clientBookingAccess = createClientBookingAccess(pool, {
+  baseUrl: process.env.PUBLIC_SITE_URL || 'https://ready-bartending-gigs-portal.onrender.com',
+});
+cron.schedule('37 3 * * *', () => clientBookingAccess.cleanup().catch(error => console.error('Booking link cleanup:', error.code || error.name)));
+
+app.post('/api/client-bookings/request-link', (req, res) => {
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ error: 'Enter a valid email address.' });
+  }
+  res.set('Cache-Control', 'no-store');
+  res.status(202).json({ success: true });
+  clientBookingAccess.request(email).then(async destination => {
+    if (destination) await sendClientBookingLinkEmail(destination.email, destination.link);
+  }).catch(error => console.error('Client booking link request:', error.code || error.name));
+});
+
+app.get('/my-bookings', (_req, res, next) => {
+  res.set('Referrer-Policy', 'no-referrer');
+  next();
 });
 
 cron.schedule('* * * * *', () => appointmentTexts.tick().catch(error => console.error('Appointment text worker:', error.code || error.name)));
@@ -13819,7 +13843,7 @@ app.patch("/client/preferences", async (req, res) => {
        WHERE t.token = $1 AND t.purpose IN ('preferences', 'communication')`,
       [token]
     );
-    const link = result.rows[0];
+    const link = result.rows[0] || await clientBookingAccess.resolve(token);
     if (!link) return res.status(404).json({ error: "Invalid link" });
     if (new Date(link.expires_at) < new Date()) {
       return res.status(410).json({ error: "Link expired" });
@@ -13850,7 +13874,7 @@ app.patch("/client/preferences", async (req, res) => {
          sms_opt_source = 'magic_link',
          sms_opt_updated_at = NOW()
        WHERE id = $2`,
-      [sms_opt_in, link.client_id, sms_opt_in ? phone : null, link.purpose === "communication"]
+      [sms_opt_in, link.client_id, sms_opt_in ? phone : null, ['communication', 'booking'].includes(link.purpose)]
     );
     return res.json({ success: true, sms_opt_in });
   } catch (error) {
@@ -13862,8 +13886,9 @@ app.patch("/client/preferences", async (req, res) => {
 // Client Profile via magic link (no login)
 // GET /client/profile?token=...
 app.get("/client/profile", async (req, res) => {
-  const { token } = req.query;
-  if (!token) return res.status(400).json({ error: "token required" });
+  res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+  const token = req.get('authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1] || req.query.token;
+  if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) return res.status(400).json({ error: "Valid link required" });
 
   try {
     // 1) Resolve token -> client_id (same pattern as /client/preferences)
@@ -13874,12 +13899,13 @@ app.get("/client/profile", async (req, res) => {
       [token]
     );
 
-    if (tok.rowCount === 0) return res.status(404).json({ error: "Invalid link" });
-    if (new Date(tok.rows[0].expires_at) < new Date()) {
+    const access = tok.rows[0] || await clientBookingAccess.resolve(token);
+    if (!access) return res.status(404).json({ error: "Invalid link" });
+    if (new Date(access.expires_at) < new Date()) {
       return res.status(410).json({ error: "Link expired" });
     }
 
-    const clientId = tok.rows[0].client_id;
+    const clientId = access.client_id;
 
     // 2) Client basic info
     await ensureCampaignConsent();
@@ -13897,8 +13923,9 @@ app.get("/client/profile", async (req, res) => {
 
     // 3) Appointments (bookings) — most recent first
     const apptRes = await pool.query(
-      `SELECT id, title, date, time, end_time, location, status, paid, price, total_cost
-       FROM appointments
+      `SELECT id, title, date::date::text AS date, time, end_time, status, paid, price,
+              to_jsonb(a)->>'total_cost' AS total_cost
+       FROM appointments a
        WHERE client_id = $1
        ORDER BY date DESC, time DESC`,
       [clientId]
@@ -13918,12 +13945,8 @@ app.get("/client/profile", async (req, res) => {
     const now = new Date();
 
     const normalizeApptDateTime = (row) => {
-      // row.date assumed DATE or ISO; row.time like '18:00:00' or '18:00'
-      const d = new Date(row.date);
-      const t = (row.time || "00:00:00").toString();
-      const [hh = "0", mm = "0"] = t.split(":");
-      d.setHours(parseInt(hh, 10), parseInt(mm, 10), 0, 0);
-      return d;
+      return moment.tz(`${row.date} ${row.time || '00:00:00'}`,
+        ['YYYY-MM-DD HH:mm:ss', 'YYYY-MM-DD HH:mm'], 'America/New_York').toDate();
     };
 
     const allAppointments = apptRes.rows || [];
@@ -13959,7 +13982,7 @@ app.get("/client/profile", async (req, res) => {
       },
       futureBookings,
       pastBookings,
-      payments: payRes.rows || [],
+      ...(access.purpose !== 'booking' && { payments: payRes.rows || [] }),
     });
   } catch (err) {
     console.error("Error in /client/profile:", err);
@@ -16000,6 +16023,9 @@ if (!isBarCourse && !isAdminOverride) {
       }
     };
 
+    const bookingPortalLink = () => clientBookingAccess.issue(clientRow.id, finalClientEmail.trim().toLowerCase(), 4320)
+      .catch(error => { console.error('Booking portal link:', error.code || error.name); return null; });
+
   let finalClientId = clientRow.id;
       if (!isAdminOverride && !isBarCourse) {
         const hourSlot = formattedTime.split(':')[0];
@@ -16256,6 +16282,7 @@ if (!isBarCourse && !isAdminOverride) {
 
         try {
           await sendAppointmentEmail({
+            bookingLink: await bookingPortalLink(),
             preferencesLink: await bookingPreferencesLink(appt),
             title: appt.title,
             email: finalClientEmail,
@@ -16619,6 +16646,7 @@ if (resolvedCourseTrack === "WEEKENDS") {
 
     try {
       await sendAppointmentEmail({
+        bookingLink: await bookingPortalLink(),
         preferencesLink: await bookingPreferencesLink(first),
         title,
         email: finalClientEmail,

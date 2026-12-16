@@ -1,0 +1,63 @@
+import { createHash, randomBytes } from 'node:crypto';
+
+const digest = value => createHash('sha256').update(value).digest('hex');
+
+export function createClientBookingAccess(pool, { baseUrl }) {
+  let schema;
+  const ready = () => schema ??= pool.query(`
+    CREATE TABLE IF NOT EXISTS client_booking_links (
+      token_hash text PRIMARY KEY, client_id bigint NOT NULL, email text NOT NULL,
+      expires_at timestamptz NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS client_booking_links_expiry ON client_booking_links(expires_at);
+    CREATE TABLE IF NOT EXISTS client_booking_link_limits (
+      scope text NOT NULL, hour timestamptz NOT NULL, requests integer NOT NULL,
+      PRIMARY KEY (scope,hour)
+    );
+  `).catch(error => { schema = undefined; throw error; });
+
+  async function issue(clientId, email, minutes) {
+    await ready();
+    const token = randomBytes(32).toString('hex');
+    const result = await pool.query(`INSERT INTO client_booking_links (token_hash,client_id,email,expires_at)
+      SELECT $1,c.id,$3,NOW() + make_interval(mins => $4) FROM clients c
+      WHERE c.id=$2 AND lower(trim(c.email))=$3 RETURNING client_id`, [digest(token),clientId,email,minutes]);
+    return result.rowCount ? `${baseUrl.replace(/\/$/, '')}/my-bookings#token=${token}` : null;
+  }
+
+  async function useAllowance(scope, limit) {
+    const result = await pool.query(`INSERT INTO client_booking_link_limits(scope,hour,requests)
+      VALUES ($1,date_trunc('hour',NOW()),1) ON CONFLICT(scope,hour)
+      DO UPDATE SET requests=client_booking_link_limits.requests+1 WHERE client_booking_link_limits.requests<$2
+      RETURNING requests`, [scope,limit]);
+    return result.rowCount > 0;
+  }
+
+  async function request(email) {
+    await ready();
+    if (!await useAllowance('all', 120) || !await useAllowance(`email:${digest(email)}`, 3)) return null;
+    const { rows } = await pool.query(`SELECT c.id,trim(c.email) AS email FROM clients c
+      WHERE lower(trim(c.email))=$1 AND EXISTS(SELECT 1 FROM appointments a WHERE a.client_id=c.id)
+      ORDER BY c.id LIMIT 2`, [email]);
+    if (rows.length !== 1) return null;
+    const link = await issue(rows[0].id, email, 30);
+    return link ? { link, email: rows[0].email } : null;
+  }
+
+  async function resolve(token) {
+    if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) return null;
+    await ready();
+    const { rows } = await pool.query(`SELECT c.id AS client_id,c.email,c.phone,l.expires_at,'booking' AS purpose
+      FROM client_booking_links l JOIN clients c ON c.id=l.client_id AND lower(trim(c.email))=l.email
+      WHERE l.token_hash=$1 AND l.expires_at>NOW()`, [digest(token)]);
+    return rows[0] || null;
+  }
+
+  async function cleanup() {
+    await ready();
+    await pool.query('DELETE FROM client_booking_links WHERE expires_at<NOW()');
+    await pool.query("DELETE FROM client_booking_link_limits WHERE hour<NOW() - INTERVAL '2 days'");
+  }
+
+  return { issue, request, resolve, cleanup };
+}

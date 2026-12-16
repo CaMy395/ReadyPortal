@@ -10,8 +10,10 @@ function money(n) {
 }
 
 function fmtDate(d) {
+  if (!d) return '—';
   try {
-    return new Date(d).toLocaleDateString();
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(d) ? `${d}T12:00:00` : d;
+    return new Date(date).toLocaleDateString();
   } catch {
     return d || "";
   }
@@ -45,10 +47,13 @@ export default function ClientPage({ preferencesOnly = false }) {
   const [futureBookings, setFutureBookings] = useState([]);
   const [pastBookings, setPastBookings] = useState([]);
   const [saving, setSaving] = useState(false);
+  const [linkEmail, setLinkEmail] = useState('');
+  const [requesting, setRequesting] = useState(false);
+  const [linkStatus, setLinkStatus] = useState('');
 
   const loadProfile = async () => {
     if (!token) {
-      setStatus("❌ Missing token.");
+      if (preferencesOnly) setStatus("❌ Missing token.");
       setLoading(false);
       return;
     }
@@ -59,7 +64,7 @@ export default function ClientPage({ preferencesOnly = false }) {
     try {
       const res = preferencesOnly
         ? await axios.post(`${API_BASE}/api/client-communication-preferences`, { token })
-        : await axios.get(`${API_BASE}/client/profile`, { params: { token } });
+        : await axios.get(`${API_BASE}/client/profile`, { headers: { Authorization: `Bearer ${token}` } });
       setClient(res.data.client || null);
       setStats(res.data.stats || { totalSpent: 0, totalBookings: 0, upcomingBookings: 0 });
       setFutureBookings(res.data.futureBookings || []);
@@ -75,6 +80,21 @@ export default function ClientPage({ preferencesOnly = false }) {
     loadProfile();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  async function requestLink(event) {
+    event.preventDefault();
+    if (requesting) return;
+    setRequesting(true);
+    setLinkStatus('');
+    try {
+      await axios.post(`${API_BASE}/api/client-bookings/request-link`, { email: linkEmail.trim() });
+      setLinkStatus('If this email matches a booking, we’ll send you a private link. The link expires in 30 minutes.');
+    } catch (error) {
+      setLinkStatus(error.response?.data?.error || 'Could not request a link. Try again.');
+    } finally {
+      setRequesting(false);
+    }
+  }
 
   const updatePreference = async (preference, changedValue) => {
     if (!token || !client) return;
@@ -111,13 +131,13 @@ export default function ClientPage({ preferencesOnly = false }) {
               <div className="client-pref-mark" aria-hidden="true">🍸</div>
               <div>
                 <div className="client-pref-title">Ready Bartending</div>
-                <div className="client-pref-subtitle">{preferencesOnly ? "Communication preferences" : "Client Profile"}</div>
+                <div className="client-pref-subtitle">{preferencesOnly ? "Communication preferences" : "My Bookings"}</div>
               </div>
             </div>
 
-            <button className="client-pref-refresh" onClick={loadProfile}>
+            {client && <button className="client-pref-refresh" onClick={loadProfile}>
               Refresh
-            </button>
+            </button>}
           </div>
 
           {status ? (
@@ -126,7 +146,19 @@ export default function ClientPage({ preferencesOnly = false }) {
             </div>
           ) : null}
 
-          {!client ? (
+          {!client && !preferencesOnly ? (
+            <form className="client-pref-section" onSubmit={requestLink}>
+              <h1 className="client-pref-section-title">Find your bookings</h1>
+              <p>Enter the email address you used to book with Ready Bartending.</p>
+              <label htmlFor="booking-email">Booking email</label>
+              <input id="booking-email" type="email" autoComplete="email" maxLength={254} required
+                value={linkEmail} onChange={event => setLinkEmail(event.target.value)} />
+              <button className="client-pref-refresh" type="submit" disabled={requesting}>
+                {requesting ? 'Requesting…' : 'Email me a private link'}
+              </button>
+              {linkStatus && <p role="status">{linkStatus}</p>}
+            </form>
+          ) : !client ? (
             <div className="client-pref-help">
               This link is missing or expired. Please use the most recent link we sent you.
             </div>

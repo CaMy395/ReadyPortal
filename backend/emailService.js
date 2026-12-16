@@ -1546,13 +1546,18 @@ const sendAppointmentEmail = async ({
   end_time,
   description,
   preferencesLink,
+  bookingLink,
 }) => {
   const transporter = getTransporter("EMAIL_USER");
   const schedulingEmail = "readybartending.schedule@gmail.com";
+  const privateLinks = [
+    bookingLink && `<p><a href="${bookingLink}">View my booking</a></p>`,
+    preferencesLink && `<p><a href="${preferencesLink}">Confirm your booking communication choices</a></p>`,
+  ].filter(Boolean).join('');
 
   const mailOptions = {
     from: process.env.EMAIL_USER,
-    to: [email, schedulingEmail],
+    to: privateLinks ? email : [email, schedulingEmail],
     subject: `Appointment Confirmation: ${title}`,
     html: `
       <p>Hello ${full_name},</p>
@@ -1567,7 +1572,7 @@ const sendAppointmentEmail = async ({
 
       ${appointmentMeetingHtml(title)}
 
-      ${preferencesLink ? `<p><a href="${preferencesLink}">Confirm your booking communication choices</a></p>` : ''}
+      ${privateLinks}
 
       <p>Thank you!</p>
       <p>Best regards,<br>Your Team</p>
@@ -1576,11 +1581,21 @@ const sendAppointmentEmail = async ({
 
   try {
     await transporter.sendMail(mailOptions);
+    if (privateLinks && email.toLowerCase() !== schedulingEmail) {
+      await transporter.sendMail({ ...mailOptions, to: schedulingEmail, html: mailOptions.html.replace(privateLinks, '') });
+    }
     console.log(`Appointment email sent to ${email}`);
   } catch (error) {
     console.error(`Error sending appointment email to ${email}:`, error.message);
   }
 };
+
+const sendClientBookingLinkEmail = (email, link) => getTransporter('EMAIL_USER').sendMail({
+  from: process.env.EMAIL_USER,
+  to: email,
+  subject: 'Your Ready Bartending booking link',
+  text: `Use this private link to view your bookings: ${link}\n\nIt expires in 30 minutes. If you did not request it, you can ignore this email.`,
+});
 
 const sendRescheduleEmail = async ({
   title,
@@ -2087,6 +2102,7 @@ export {
 
   // appointments
   sendAppointmentEmail,
+  sendClientBookingLinkEmail,
   sendRescheduleEmail,
   sendCancellationEmail,
 

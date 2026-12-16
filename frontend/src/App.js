@@ -502,6 +502,7 @@ const AppContent = ({ userRole, handleLogout, onLogin }) => {
 
         {/* Public shortcuts */}
         <Route path="/client/preferences" element={<ClientPage />} />
+        <Route path="/my-bookings" element={<ClientPage />} />
         <Route path="/client/communication-preferences" element={<ClientPage preferencesOnly />} />
         <Route path="/chatbot" element={<Chatbot />} />
         <Route path="/intake-form" element={<IntakeForm />} />
