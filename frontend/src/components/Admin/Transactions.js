@@ -337,14 +337,15 @@ const Transactions = () => {
     }
   };
 
-  const reviewBankTransaction = async (transactionId, action, appCategory, profitId) => {
+  const reviewBankTransaction = async (transactionId, action, appCategory, profitId, confirmDistinctExpense) => {
     try {
       const response = await fetch(`${API_URL}/api/plaid/accounting-transactions/${transactionId}`, {
         method: 'PATCH',
         headers: plaidHeaders(),
-        body: JSON.stringify({ action, appCategory, profitId }),
+        body: JSON.stringify({ action, appCategory, profitId, confirmDistinctExpense }),
       });
       const data = await response.json();
+      if (response.status === 409 && action === 'approve') await fetchPlaidData();
       if (!response.ok) throw new Error(data.error || 'Could not update transaction');
       await Promise.all([fetchPlaidData(), fetchExpenses()]);
     } catch (error) {
@@ -352,10 +353,10 @@ const Transactions = () => {
     }
   };
 
-  const loadReconciliationCandidates = async (transactionId) => {
+  const loadReconciliationCandidates = async (transactionId, wider = false) => {
     try {
       const response = await fetch(
-        `${API_URL}/api/plaid/accounting-transactions/${transactionId}/reconciliation-candidates`,
+        `${API_URL}/api/plaid/accounting-transactions/${transactionId}/reconciliation-candidates${wider ? '?wider=true' : ''}`,
         { headers: plaidHeaders() }
       );
       const data = await response.json();
@@ -364,7 +365,8 @@ const Transactions = () => {
         ...current,
         [transactionId]: {
           options: Array.isArray(data) ? data : [],
-          selected: data?.[0]?.id ? String(data[0].id) : '',
+          selected: '',
+          wider,
         },
       }));
     } catch (error) {
@@ -542,13 +544,14 @@ const Transactions = () => {
                           type="button"
                           style={{ marginLeft: 6 }}
                           onClick={() => loadReconciliationCandidates(transaction.transaction_id)}
-                        >Find payment (±30 days)</button>
+                        >Find matching payment</button>
                       )}
                       {reconciliationChoices[transaction.transaction_id] && (
                         <div style={{ marginTop: 6 }}>
                           {reconciliationChoices[transaction.transaction_id].options.length ? (
                             <>
                               <select
+                                aria-label="Choose an existing payment"
                                 value={reconciliationChoices[transaction.transaction_id].selected}
                                 onChange={(event) => setReconciliationChoices((current) => ({
                                   ...current,
@@ -558,6 +561,7 @@ const Transactions = () => {
                                   },
                                 }))}
                               >
+                                <option value="">Choose a payment</option>
                                 {reconciliationChoices[transaction.transaction_id].options.map((candidate) => (
                                   <option key={candidate.id} value={candidate.id}>
                                     {candidate.description} · ${Number(candidate.amount).toFixed(2)} · {String(candidate.paid_at || candidate.created_at).slice(0, 10)}
@@ -566,6 +570,7 @@ const Transactions = () => {
                               </select>
                               <button
                                 type="button"
+                                disabled={!reconciliationChoices[transaction.transaction_id].selected}
                                 style={{ marginLeft: 6 }}
                                 onClick={() => reviewBankTransaction(
                                   transaction.transaction_id,
@@ -575,7 +580,12 @@ const Transactions = () => {
                                 )}
                               >Match</button>
                             </>
-                          ) : <span style={{ fontSize: 12 }}>No same-amount payments found within 30 days before or after this transaction.</span>}
+                          ) : <span style={{ fontSize: 12 }}>No payments for this amount in the search window.</span>}
+                          {!reconciliationChoices[transaction.transaction_id].wider && (
+                            <button type="button" style={{ marginLeft: 6 }} onClick={() => loadReconciliationCandidates(transaction.transaction_id, true)}>
+                              Search wider
+                            </button>
+                          )}
                         </div>
                       )}
 </>;
@@ -683,7 +693,8 @@ const Transactions = () => {
                       </select>}
                     </td>
                     <td style={{ padding: '0.4rem' }}>
-                      {transaction.pending ? 'Pending' : String(transaction.review_status || 'Needs review').replace(/^deposit_/, 'credit_').replace(/_/g, ' ')}
+                      {transaction.pending ? 'Pending' : transaction.review_note?.startsWith('Matched to existing expense #')
+                        ? 'Matched' : String(transaction.review_status || 'Needs review').replace(/^deposit_/, 'credit_').replace(/_/g, ' ')}
                       {transaction.linked_profit_description && (
                         <div style={{ fontSize: 12, opacity: 0.75 }}>
                           Matched: {transaction.linked_profit_description}
@@ -694,14 +705,26 @@ const Transactions = () => {
                           Verified through Square payout
                         </div>
                       )}
+                      {transaction.review_note && <div style={{ fontSize: 12 }}>{transaction.review_note}</div>}
                     </td>
                     <td style={{ padding: '0.4rem', whiteSpace: 'nowrap' }}>
-                      {!transaction.pending && Number(transaction.amount) > 0 && (
+                      {transaction.review_status === 'pending' && transaction.review_note?.startsWith('An expense with the same merchant') && (
+                        <>
+                          <button type="button" onClick={() => reviewBankTransaction(transaction.transaction_id, 'match_existing_expense')}>
+                            Match existing expense
+                          </button>
+                          <button type="button" onClick={() => reviewBankTransaction(transaction.transaction_id, 'approve', transaction.app_category, null, true)}>
+                            Record separate purchase
+                          </button>
+                        </>
+                      )}
+                      {!transaction.pending && Number(transaction.amount) > 0
+                        && !transaction.review_note?.startsWith('An expense with the same merchant') && (
                         <button type="button" onClick={() => reviewBankTransaction(
                           transaction.transaction_id,
                           'approve',
                           transaction.app_category
-                        )}>Save</button>
+                        )}>{transaction.review_status === 'approved' ? 'Save category' : 'Record expense'}</button>
                       )}
                       <button
                         type="button"

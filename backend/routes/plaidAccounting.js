@@ -129,7 +129,7 @@ async function reconcileSquarePayout(client, transaction) {
      WHERE status='PAID' AND amount > 0 AND bank_transaction_id IS NULL
        AND ABS(amount - $1::numeric) < 0.01
        AND COALESCE(arrival_date,created_at_square::date)
-         BETWEEN $2::date - 30 AND $2::date + 30`,
+         BETWEEN $2::date - 7 AND $2::date + 7`,
     [Math.abs(Number(transaction.amount)), transaction.date]
   );
   if (candidates.rowCount !== 1) return candidates.rowCount > 1 ? 'ambiguous' : false;
@@ -153,9 +153,10 @@ async function reconcileSquarePayout(client, transaction) {
   return true;
 }
 
-async function findReconciliationCandidates(client, transaction, days = 30) {
+async function findReconciliationCandidates(client, transaction, days = 7) {
   return client.query(
-    `SELECT id,description,amount,type,paid_at,created_at,processor,processor_txn_id
+    `SELECT id,description,amount,type,paid_at,created_at,processor,processor_txn_id,
+       ABS(COALESCE(paid_at::date,created_at::date) - $3::date) AS days_apart
      FROM profits
      WHERE amount > 0
        AND LOWER(COALESCE(type,'')) NOT LIKE '%expense%'
@@ -174,8 +175,12 @@ async function reconcileDeposit(client, transaction) {
   await unlinkBankReconciliation(client, transaction.transaction_id);
   const squareMatch = await reconcileSquarePayout(client, transaction);
   if (squareMatch === true) return 'matched';
-  const candidates = await findReconciliationCandidates(client, transaction);
-  const canAutoMatch = getPlaidCategory(transaction).startsWith('INCOME') && !suggestDeposit(transaction);
+  const candidates = await findReconciliationCandidates(client, transaction, 30);
+  const payer = String(transaction.name || '').match(/^zelle payment from ([a-z]+)\s+([a-z]+)/i);
+  const description = String(candidates.rows[0]?.description || '').toLowerCase().match(/[a-z]+/g) || [];
+  const canAutoMatch = getPlaidCategory(transaction).startsWith('INCOME') && !suggestDeposit(transaction)
+    && Number(candidates.rows[0]?.days_apart) <= 7
+    && payer && payer.slice(1).every(word => description.includes(word.toLowerCase()));
   if (squareMatch === 'ambiguous' || candidates.rowCount !== 1 || !canAutoMatch) {
     await client.query(
       `UPDATE plaid_transactions SET review_status='deposit_unmatched',linked_profit_id=NULL
@@ -232,6 +237,7 @@ export async function postDeposit(client, transaction, kind, source, ruleId = nu
 }
 
 export async function processDeposit(client, transaction, saved) {
+  if (['bank_reconciled', 'square_payout_reconciled'].includes(saved.review_status)) return;
   // Explicit reviews are not silently overwritten by subsequent syncs.
   if (saved.deposit_source === 'manual' && DEPOSIT_KINDS.includes(saved.deposit_kind)) {
     await postDeposit(client, transaction, saved.deposit_kind, 'manual');
@@ -244,7 +250,7 @@ export async function processDeposit(client, transaction, saved) {
     return;
   }
   if (match === 'ambiguous') {
-    await client.query("UPDATE plaid_transactions SET deposit_kind=NULL,deposit_source=NULL,deposit_rule_id=NULL,refunded_expense_id=NULL,review_note='Multiple existing payments could match. Review before categorizing.' WHERE transaction_id=$1", [transaction.transaction_id]);
+    await client.query("UPDATE plaid_transactions SET deposit_kind=NULL,deposit_source=NULL,deposit_rule_id=NULL,refunded_expense_id=NULL,review_note='Possible existing payment. Verify the payer before posting income.' WHERE transaction_id=$1", [transaction.transaction_id]);
     return;
   }
   const rules = await client.query('SELECT * FROM bank_deposit_rules WHERE enabled=TRUE ORDER BY id');
@@ -288,6 +294,20 @@ async function retryUnmatchedDeposits(itemId) {
   } finally {
     client.release();
   }
+}
+
+async function findExistingExpenses(client, transaction) {
+  const merchantNames = [transaction.merchant_name, transaction.name]
+    .filter(Boolean).map(name => name.trim().toLowerCase()).filter(Boolean);
+  if (!merchantNames.length) return [];
+  const result = await client.query(
+    `SELECT id FROM expenses WHERE plaid_transaction_id IS NULL
+      AND expense_date::date=$1::date AND amount=$2::numeric
+      AND (LOWER(TRIM(vendor))=ANY($3::text[]) OR LOWER(TRIM(description))=ANY($3::text[]))
+      ORDER BY id LIMIT 2`,
+    [transaction.date, Number(transaction.amount), merchantNames]
+  );
+  return result.rows;
 }
 
 async function postExpense(client, transaction, category) {
@@ -363,7 +383,7 @@ export async function saveTransaction(client, itemId, transaction) {
        plaid_category_detail=EXCLUDED.plaid_category_detail,
        app_category=COALESCE(plaid_transactions.app_category, EXCLUDED.app_category),
        raw_json=EXCLUDED.raw_json, updated_at=NOW()
-     RETURNING review_status,app_category,deposit_kind,deposit_source`,
+     RETURNING review_status,app_category,deposit_kind,deposit_source,imported_expense_id`,
     [
       transaction.transaction_id,
       itemId,
@@ -385,6 +405,8 @@ export async function saveTransaction(client, itemId, transaction) {
 
   const savedStatus = saved.rows[0]?.review_status;
   const savedCategory = saved.rows[0]?.deposit_kind ? category : saved.rows[0]?.app_category || category;
+  if (savedStatus === 'approved' && saved.rows[0]?.imported_expense_id
+    && !transaction.pending && Number(transaction.amount) > 0) return;
   if (isIncomeDeposit(transaction)) {
     await removePostedExpense(client, transaction.transaction_id);
     if (savedStatus === "ignored") {
@@ -401,6 +423,12 @@ export async function saveTransaction(client, itemId, transaction) {
       deposit_rule_id=NULL,review_note=NULL WHERE transaction_id=$1`, [transaction.transaction_id]);
   }
   if (autoPost && savedStatus !== "ignored") {
+    if (!saved.rows[0]?.imported_expense_id && (await findExistingExpenses(client, transaction)).length) {
+      await client.query(`UPDATE plaid_transactions SET review_status='pending',
+        review_note='An expense with the same merchant, date, and amount already exists.' WHERE transaction_id=$1`,
+      [transaction.transaction_id]);
+      return;
+    }
     const expenseId = await postExpense(client, transaction, savedCategory);
     await client.query(
       `UPDATE plaid_transactions SET imported_expense_id=$2, review_status='approved'
@@ -649,7 +677,7 @@ router.get("/accounting-transactions/:transactionId/reconciliation-candidates", 
       [req.params.transactionId]
     );
     if (!result.rowCount) return res.status(404).json({ error: "Bank transaction not found" });
-    const candidates = await findReconciliationCandidates(pool, result.rows[0].raw_json);
+    const candidates = await findReconciliationCandidates(pool, result.rows[0].raw_json, req.query.wider === 'true' ? 30 : 7);
     res.json(candidates.rows);
   } catch (error) {
     console.error("Plaid reconciliation candidates error:", error);
@@ -759,6 +787,16 @@ router.patch("/accounting-transactions/:transactionId", async (req, res) => {
          app_category=COALESCE($2,app_category),updated_at=NOW() WHERE transaction_id=$1`,
         [transactionId, appCategory || null]
       );
+    } else if (action === 'match_existing_expense') {
+      const row = result.rows[0];
+      const matches = row.review_status === 'pending' && !row.pending && Number(row.amount) > 0
+        && !row.imported_expense_id ? await findExistingExpenses(client, row.raw_json) : [];
+      if (matches.length !== 1) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ error: 'There must be exactly one existing expense for this merchant, date, and amount.' });
+      }
+      await client.query(`UPDATE plaid_transactions SET review_status='ignored',review_note=$2,updated_at=NOW()
+        WHERE transaction_id=$1`, [transactionId, `Matched to existing expense #${matches[0].id}.`]);
     } else if (action === "approve") {
       const transaction = result.rows[0].raw_json;
       const category = appCategory || result.rows[0].app_category || mapCategory(transaction);
@@ -766,10 +804,19 @@ router.patch("/accounting-transactions/:transactionId", async (req, res) => {
         await client.query("ROLLBACK");
         return res.status(400).json({ error: "Only posted expense transactions can be approved" });
       }
+      const duplicateReviewed = result.rows[0].review_status === 'pending'
+        && result.rows[0].review_note?.startsWith('An expense with the same merchant');
+      if (!result.rows[0].imported_expense_id && !(duplicateReviewed && req.body.confirmDistinctExpense === true)
+        && (await findExistingExpenses(client, transaction)).length) {
+        await client.query(`UPDATE plaid_transactions SET review_status='pending',review_note=$2,updated_at=NOW() WHERE transaction_id=$1`,
+          [transactionId, 'An expense with the same merchant, date, and amount already exists.']);
+        await client.query('COMMIT');
+        return res.status(409).json({ error: 'An expense with this merchant, date, and amount already exists. Review the existing expense before posting.' });
+      }
       const expenseId = await postExpense(client, transaction, category);
       await client.query(
         `UPDATE plaid_transactions SET review_status='approved',app_category=$2,
-         imported_expense_id=$3,updated_at=NOW() WHERE transaction_id=$1`,
+         imported_expense_id=$3,review_note=NULL,updated_at=NOW() WHERE transaction_id=$1`,
         [transactionId, category, expenseId]
       );
     } else {
