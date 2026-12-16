@@ -7040,6 +7040,11 @@ app.post('/gigs/:gigId/check-out', async (req, res) => {
 
 
 
+const mileageMainStaffCondition = `
+  CASE WHEN COALESCE(cardinality(g.claimed_by_ids), 0) > 0 THEN $1=ANY(g.claimed_by_ids)
+       ELSE EXISTS (SELECT 1 FROM users u WHERE u.id=$1 AND u.username=ANY(g.claimed_by))
+  END`;
+
 app.get('/api/admin/mileage/missing-gigs', async (req, res) => {
   const year = Number(req.query.year || moment.tz('America/New_York').year());
   if (!Number.isInteger(year) || year < 2000 || year > 2100) {
@@ -7051,15 +7056,15 @@ app.get('/api/admin/mileage/missing-gigs', async (req, res) => {
       SELECT g.id, g.date::date::text AS date, g.client, g.event_type, g.location,
         (EXISTS (SELECT 1 FROM GigAttendance a WHERE a.gig_id=g.id AND a.user_id=$1
           AND a.check_in_time IS NOT NULL)
-         OR EXISTS (SELECT 1 FROM payouts p WHERE p.gig_id=g.id AND p.staff_id=$1)) AS has_work_record,
-        COALESCE($1=ANY(g.claimed_by_ids),FALSE) AS assigned
+         OR EXISTS (SELECT 1 FROM payouts p WHERE p.gig_id=g.id AND p.staff_id=$1)) AS has_work_record
       FROM gigs g
       WHERE EXTRACT(YEAR FROM g.date)=$2
+        AND (${mileageMainStaffCondition})
         AND g.date::date <= (NOW() AT TIME ZONE 'America/New_York')::date
         AND LOWER(COALESCE(to_jsonb(g)->>'status','')) NOT IN ('canceled','cancelled')
         AND NULLIF(TRIM(g.location),'') IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM gig_mileage m WHERE m.user_id=$1 AND m.gig_id=g.id)
-      ORDER BY has_work_record DESC, assigned DESC, g.date DESC, g.id DESC`, [userId, year]);
+      ORDER BY has_work_record DESC, g.date DESC, g.id DESC`, [userId, year]);
     res.json(rows);
   } catch (error) {
     console.error('Missing mileage gig lookup failed:', error.code || error.name);
@@ -7085,11 +7090,12 @@ app.post('/api/admin/mileage/log-gigs', async (req, res) => {
       SELECT g.id, g.location,
         EXISTS (SELECT 1 FROM gig_mileage m WHERE m.user_id=$1 AND m.gig_id=g.id) AS logged
       FROM gigs g WHERE g.id=ANY($2::int[])
+        AND (${mileageMainStaffCondition})
         AND g.date::date <= (NOW() AT TIME ZONE 'America/New_York')::date
         AND LOWER(COALESCE(to_jsonb(g)->>'status','')) NOT IN ('canceled','cancelled')
         AND NULLIF(TRIM(g.location),'') IS NOT NULL`, [userId, uniqueIds]);
     if (gigs.length !== uniqueIds.length) {
-      return res.status(400).json({ error: 'Every selection must be a past gig with a location.' });
+      return res.status(400).json({ error: 'Select past gigs with a location where you were assigned as main staff.' });
     }
 
     const results = [];

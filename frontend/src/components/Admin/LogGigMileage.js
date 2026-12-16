@@ -61,7 +61,7 @@ export default function LogGigMileage({ apiUrl, year, onLogged }) {
       {gigs && (
         <form onSubmit={save}>
           <fieldset disabled={busy}>
-            <legend>Which gigs did you drive to?</legend>
+            <legend>Which main-staff gigs did you drive to?</legend>
             <label>Search past gigs <input value={search} onChange={event => setSearch(event.target.value)} /></label>
             <div style={{ maxHeight: '16rem', overflowY: 'auto' }}>
               {visibleGigs.length ? visibleGigs.map(gig => {
@@ -72,7 +72,7 @@ export default function LogGigMileage({ apiUrl, year, onLogged }) {
                     <input type="checkbox" checked={checked} disabled={!checked && selected.length >= 25}
                       onChange={() => setSelected(current => checked ? current.filter(value => value !== id) : [...current, id])} />
                     {' '}{[gig.date, gig.client, gig.event_type || 'Gig', gig.location].filter(Boolean).join(' · ')}
-                    {gig.has_work_record ? <small> · Work record found</small> : gig.assigned && <small> · Assigned to you</small>}
+                    {gig.has_work_record && <small> · Work record found</small>}
                   </label>
                 );
               }) : <p>No matching past gigs with mileage to log.</p>}
