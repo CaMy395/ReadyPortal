@@ -4,6 +4,8 @@ export default function LogGigMileage({ apiUrl, year, onLogged }) {
   const [gigs, setGigs] = useState(null);
   const [selected, setSelected] = useState([]);
   const [origin, setOrigin] = useState('');
+  const [destinations, setDestinations] = useState({});
+  const [failedIds, setFailedIds] = useState([]);
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -32,12 +34,17 @@ export default function LogGigMileage({ apiUrl, year, onLogged }) {
     try {
       const response = await fetch(`${apiUrl}/api/admin/mileage/log-gigs`, {
         method: 'POST', headers: { ...headers(), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ gigIds: selected, startAddress: origin }),
+        body: JSON.stringify({
+          gigIds: selected,
+          startAddress: origin,
+          destinations: Object.fromEntries(selected.filter(id => destinations[id]?.trim()).map(id => [id, destinations[id].trim()])),
+        }),
       });
       const results = await response.json();
       if (!response.ok) throw new Error(results.error || 'Could not save mileage.');
       const cleared = new Set(results.filter(row => row.status !== 'failed').map(row => Number(row.id)));
       const failed = results.length - cleared.size;
+      setFailedIds(results.filter(row => row.status === 'failed').map(row => Number(row.id)));
       const logged = results.filter(row => row.status === 'logged').length;
       setGigs(current => current.filter(gig => !cleared.has(Number(gig.id))));
       setSelected(current => current.filter(id => !cleared.has(id)));
@@ -55,7 +62,7 @@ export default function LogGigMileage({ apiUrl, year, onLogged }) {
 
   return (
     <div>
-      <button type="button" disabled={busy} onClick={gigs ? () => { setGigs(null); setSelected([]); setSearch(''); } : open}>
+      <button type="button" disabled={busy} onClick={gigs ? () => { setGigs(null); setSelected([]); setSearch(''); setDestinations({}); setFailedIds([]); } : open}>
         {gigs ? 'Close gig picker' : 'Log missing gig mileage'}
       </button>
       {gigs && (
@@ -68,12 +75,25 @@ export default function LogGigMileage({ apiUrl, year, onLogged }) {
                 const id = Number(gig.id);
                 const checked = selected.includes(id);
                 return (
-                  <label key={id} style={{ display: 'block', padding: '0.3rem 0' }}>
+                  <div key={id} style={{ padding: '0.3rem 0' }}>
+                    <label style={{ display: 'block' }}>
                     <input type="checkbox" checked={checked} disabled={!checked && selected.length >= 25}
                       onChange={() => setSelected(current => checked ? current.filter(value => value !== id) : [...current, id])} />
                     {' '}{[gig.date, gig.client, gig.event_type || 'Gig', gig.location].filter(Boolean).join(' · ')}
                     {gig.has_work_record && <small> · Work record found</small>}
-                  </label>
+                    </label>
+                    {checked && (
+                      <label style={{ display: 'block', marginLeft: '1.4rem' }}>
+                        Destination address for {gig.client || gig.event_type || gig.date}
+                        <input value={destinations[id] ?? gig.location} maxLength={400}
+                          onChange={event => {
+                            const address = event.target.value;
+                            setDestinations(current => ({ ...current, [id]: address }));
+                          }} />
+                        {failedIds.includes(id) && <small> Route unavailable. Try the full street address, city, state and ZIP.</small>}
+                      </label>
+                    )}
+                  </div>
                 );
               }) : <p>No matching past gigs with mileage to log.</p>}
             </div>

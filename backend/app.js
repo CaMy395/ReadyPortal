@@ -7073,11 +7073,16 @@ app.get('/api/admin/mileage/missing-gigs', async (req, res) => {
 });
 
 app.post('/api/admin/mileage/log-gigs', async (req, res) => {
-  const { gigIds, startAddress } = req.body || {};
+  const { gigIds, startAddress, destinations = {} } = req.body || {};
   if (!Array.isArray(gigIds) || !gigIds.length || gigIds.length > 25
     || gigIds.some(id => !Number.isSafeInteger(id) || id <= 0)
     || (startAddress != null && (typeof startAddress !== 'string' || startAddress.length > 400))) {
     return res.status(400).json({ error: 'Select up to 25 gigs and enter a valid starting address.' });
+  }
+  if (!destinations || typeof destinations !== 'object' || Array.isArray(destinations)
+    || Object.entries(destinations).some(([id, address]) =>
+      !gigIds.some(gigId => String(gigId) === id) || typeof address !== 'string' || address.length > 400)) {
+    return res.status(400).json({ error: 'Enter a valid destination address for each selected gig.' });
   }
   try {
     const userId = req.adminAccess.userId;
@@ -7105,7 +7110,7 @@ app.post('/api/admin/mileage/log-gigs', async (req, res) => {
         continue;
       }
       try {
-        const destination = gig.location.trim();
+        const destination = destinations[gig.id]?.trim() || gig.location.trim();
         const [outbound, inbound] = await Promise.all([
           getDrivingMiles(origin, destination), getDrivingMiles(destination, origin),
         ]);

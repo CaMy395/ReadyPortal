@@ -18,11 +18,12 @@ test('logs only selected gigs and keeps failed routes available for retry', asyn
     fireEvent.click(screen.getByRole('button', { name: 'Log missing gig mileage' }));
     fireEvent.click(await screen.findByRole('checkbox', { name: /LaToya/ }));
     fireEvent.click(screen.getByRole('checkbox', { name: /Second client/ }));
+    fireEvent.change(screen.getByLabelText('Destination address for LaToya'), { target: { value: 'Corrected venue address' } });
     fireEvent.change(screen.getByLabelText('Starting address'), { target: { value: 'Trip origin' } });
     fireEvent.click(screen.getByRole('button', { name: 'Log 2 round trips' }));
 
     await waitFor(() => expect(onLogged).toHaveBeenCalledTimes(1));
-    expect(JSON.parse(global.fetch.mock.calls[1][1].body)).toEqual({ gigIds: [1, 2], startAddress: 'Trip origin' });
+    expect(JSON.parse(global.fetch.mock.calls[1][1].body)).toEqual({ gigIds: [1, 2], startAddress: 'Trip origin', destinations: { 1: 'Corrected venue address' } });
     expect(screen.queryByRole('checkbox', { name: /LaToya/ })).toBeNull();
     expect(screen.getByRole('checkbox', { name: /Second client/ }).checked).toBe(true);
     expect(screen.getByRole('checkbox', { name: /Third client/ }).checked).toBe(false);
