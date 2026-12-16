@@ -31,11 +31,14 @@ const ADDON_CATALOG = [
 
   { key: 'round_high_tables', label: 'Round High Tables', type: 'addon' },
   { key: 'round_high_tables_cover', label: 'Round High Tables w/ Cover', type: 'addon' },
-  { key: 'bounce_house', label: 'Bounce House', type: 'addon' },
-  { key: 'bounce_slide', label: 'Bounce House - Slide', type: 'addon' },
+  { key: 'bounce_house', label: 'Bounce House', type: 'kids' },
+  { key: 'bounce_slide', label: 'Bounce House - Slide', type: 'kids' },
+  { key: 'popcorn_machine', label: 'Popcorn Machine', type: 'kids' },
+  { key: 'cotton_candy_machine', label: 'Cotton Candy Machine', type: 'kids' },
+  { key: 'snow_cone_machine', label: 'Snow Cone Machine', type: 'kids' },
 ];
 
-function AddonsPicker({ service, addons, setAddons }) {
+export function AddonsPicker({ service, addons, setAddons }) {
   const [selectedKey, setSelectedKey] = useState('');
   const [qty, setQty] = useState(1);
 
@@ -81,6 +84,7 @@ function AddonsPicker({ service, addons, setAddons }) {
         <div style={{ minWidth: 240, flex: 1 }}>
           <div style={{ fontSize: 12, opacity: 0.85, marginBottom: 6 }}>Add-on</div>
           <select
+            aria-label="Staff or add-on"
             value={selectedKey}
             onChange={(e) => setSelectedKey(e.target.value)}
             style={{ width: '100%', padding: 10, borderRadius: 8 }}
@@ -94,6 +98,12 @@ function AddonsPicker({ service, addons, setAddons }) {
                   {opt.label}
                 </option>
               ))}
+          </optgroup>
+
+          <optgroup label="Kids’ Party Add-ons">
+            {visibleOptions.filter(opt => opt.type === 'kids').map(opt => (
+              <option key={opt.key} value={opt.key}>{opt.label}</option>
+            ))}
           </optgroup>
 
           <optgroup label="Add-ons">
@@ -752,7 +762,7 @@ const IntakeForm = () => {
         </label>
 
         <label>
-          Select staff/add-on items and set the quantity.
+          Choose staff, kids’ party rentals or other add-ons. Set the quantity and tap Add for each item.
           <AddonsPicker
             service={formData.service || formData.eventType}
             addons={formData.addons}
