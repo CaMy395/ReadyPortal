@@ -40,6 +40,7 @@ import { planMainStaffUnclaim, applyPromotedUserId } from './services/gigPromoti
 import { syncSquarePayout } from './services/squarePayoutSync.js';
 import { ensureAccountingSchema } from './services/accountingSchema.js';
 import campaignDraftRouter from "./routes/campaignDrafts.js";
+import { readyRoutines } from './services/readyRoutines.js';
 import adminAccessRouter from './routes/adminAccess.js';
 import bankingMfaRouter from './routes/bankingMfa.js';
 import visitorPushRouter from './routes/visitorPush.js';
@@ -164,6 +165,9 @@ cron.schedule('17 * * * *', () => instagramConnection.refresh().catch(() => cons
 app.use('/api/mfa', bankingMfaRouter(pool, internalAuthSecret));
 const visitorPush = createVisitorPush(pool, undefined, internalAuthSecret);
 const gigPush = createGigPush(pool, visitorPush, internalAuthSecret);
+const routines = readyRoutines(pool);
+app.use('/api/admin/ready-routines', routines.router);
+cron.schedule('*/15 * * * *', () => routines.run().catch(error => console.error('Ready Ops routines:', error.code || error.name)));
 const gigReminders = createGigReminders(pool, gigPush);
 cron.schedule('* * * * *', () => gigReminders.tick().catch(error => console.error('Gig reminder delivery failed:', error.code || error.name)));
 app.use('/api/gig-push', gigPushRouter(pool, internalAuthSecret, { service: gigPush, origins: allowedOrigins }));

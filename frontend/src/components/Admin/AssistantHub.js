@@ -1,13 +1,17 @@
 import React, { useEffect, useState } from "react";
 import { Search, Send, ShieldCheck } from "lucide-react";
 
+import DailyBriefing from "./DailyBriefing";
+import { API_BASE_URL } from "../../apiConfig";
+
 const STARTER_MESSAGE = {
   role: "assistant",
   text: "Ask me about quote pricing, service hours, packages, gigs, staffing, payments, staff, clients, tasks, inventory, or appointments. I can check records, but I cannot change them.",
 };
 
 export default function AssistantHub() {
-  const apiUrl = process.env.REACT_APP_API_URL || "http://localhost:3001";
+  const apiUrl = API_BASE_URL;
+  const [chat, setChat] = useState(false);
   const authToken = localStorage.getItem("internalAuthToken") || "";
   const [question, setQuestion] = useState("");
   const [messages, setMessages] = useState([STARTER_MESSAGE]);
@@ -87,6 +91,10 @@ export default function AssistantHub() {
             </button>
           </header>
 
+          <div className="operations-assistant-suggestions">
+            <button type="button" onClick={() => setChat(!chat)}>{chat ? "Back to free briefing" : "Open AI chat · API charges may apply"}</button>
+          </div>
+          {!chat ? <DailyBriefing token={authToken} onNavigate={() => setIsOpen(false)} /> : <>
           <div className="operations-assistant-messages" aria-live="polite">
             {messages.map((message, index) => (
               <div key={`${message.role}-${index}`} className={`operations-message operations-message-${message.role}${message.error ? " operations-message-error" : ""}`}>
@@ -120,13 +128,13 @@ export default function AssistantHub() {
               <textarea id="operations-question" value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Latoya on 8/31: staffed and paid?" rows={2} maxLength={500} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); ask(); } }} />
               <button type="submit" disabled={loading || !question.trim()} title="Ask Operations Assistant" aria-label="Ask Operations Assistant"><Send size={19} /></button>
             </div>
-          </form>
+          </form></>}
         </section>
       )}
 
       {!isOpen && (
-        <button type="button" className="operations-assistant-launcher" onClick={() => setIsOpen(true)} aria-label="Open Operations Assistant">
-          <ShieldCheck size={19} /> Ask Ready Ops
+        <button type="button" className="operations-assistant-launcher" onClick={() => { setChat(false); setIsOpen(true); }} aria-label="Open Operations Assistant">
+          <ShieldCheck size={19} /> Ready Ops · Daily briefing
         </button>
       )}
     </aside>

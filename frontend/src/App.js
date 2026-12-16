@@ -589,7 +589,7 @@ const AppContent = ({ userRole, handleLogout, onLogin }) => {
         {/* Fallback */}
         <Route path="*" element={<Navigate to="/rb/home" />} />
       </Routes>
-      {displayRole === "admin" && <AssistantHub />}
+      {displayRole === "admin" && previewAccess?.fullAdmin && <AssistantHub />}
     </div>
   );
 };

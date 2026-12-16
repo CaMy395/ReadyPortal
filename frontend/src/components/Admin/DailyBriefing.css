@@ -1,0 +1,14 @@
+.ready-brief { overflow-y:auto; padding:16px; text-align:left; font-size:14px; line-height:1.5; overflow-wrap:anywhere; }
+.ready-brief header { display:flex; justify-content:space-between; align-items:center; font-size:19px; }
+.ready-brief header button { background:#303030; color:white; border:1px solid #555; border-radius:6px; padding:6px 10px; cursor:pointer; }
+.ready-brief small { display:block; color:#ccc; margin:6px 0 14px; }
+.ready-brief details { border-top:1px solid #444; padding:12px 0; }
+.ready-brief summary { cursor:pointer; }
+.ready-brief summary b { float:right; color:#ffcf80; }
+.ready-brief p { margin:8px 0; color:#eee; }
+.ready-brief a { color:#8de2ce; display:inline-block; margin-top:6px; }
+.ready-routines form { display:grid; gap:10px; margin-top:12px; }
+.ready-routines :is(input,select,button) { padding:8px; border:1px solid #666; background:#292929; color:#fff; border-radius:6px; }
+.ready-routines :is(input,select) { display:block; width:100%; box-sizing:border-box; margin-top:4px; color-scheme:dark; }
+.ready-routines button { cursor:pointer; }
+.ready-routines button[type=submit] { background:#8de2ce; color:#162424; font-weight:600; }

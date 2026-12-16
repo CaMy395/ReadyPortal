@@ -52,6 +52,8 @@ export default function MyTasks() {
 
   useEffect(() => {
     fetchTasks();
+    window.addEventListener("ready-tasks", fetchTasks);
+    return () => window.removeEventListener("ready-tasks", fetchTasks);
   }, [fetchTasks]);
 
   useEffect(() => {
