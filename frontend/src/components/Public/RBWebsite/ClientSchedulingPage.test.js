@@ -34,22 +34,16 @@ test.each(['Bartender Interview Part 2 - In Person (1 hour, @ $0)'])('direct lin
   expect(screen.getByText(/Our team schedules Part 2 after you pass/)).toBeInTheDocument();
   expect(screen.queryByRole('combobox')).toBeNull();
 });
-test.each(['No thanks', 'Yes, text me'])('remembers %s after editing contact details and remounting', async choice => {
-  window.fetch.mockResolvedValue({ok:true,json:async()=>({found:false})});
-  const view=start('/rb/client-scheduling?email=test%40example.com');
-  fireEvent.click(await screen.findByRole('button',{name:choice}));
-  await waitFor(()=>expect(screen.queryByText('Want text updates?')).toBeNull());
-  expect(JSON.parse(window.fetch.mock.calls.find(([,options])=>options?.method==='POST')[1].body).smsOptIn).toBe(choice==='Yes, text me');
-  fireEvent.change(view.container.querySelectorAll('input')[1],{target:{value:'other@example.com'}});
-  view.unmount();
-  start('/rb/client-scheduling?email=other%40example.com');
-  await new Promise(resolve=>setTimeout(resolve,500));
+test('shows two separate, unchecked booking choices without a consent pop-up or lookup', () => {
+  start('/rb/client-scheduling?email=test%40example.com');
+  const texts=screen.getByRole('checkbox',{name:/Text me appointment confirmations/});
+  const offers=screen.getByRole('checkbox',{name:/Email me Ready Bartending news/});
+  expect(texts).not.toBeChecked();
+  expect(offers).not.toBeChecked();
+  fireEvent.click(texts);
+  expect(texts).toBeChecked();
+  expect(offers).not.toBeChecked();
   expect(screen.queryByText('Want text updates?')).toBeNull();
-  expect(window.fetch).toHaveBeenCalledTimes(2);
-});
-test('does not check SMS consent while an email is incomplete', async()=>{
-  start('/rb/client-scheduling?email=Stemwithly');
-  await new Promise(resolve=>setTimeout(resolve,500));
   expect(window.fetch).not.toHaveBeenCalled();
 });
 test.each([['/craft-cocktails','/api/craft-cocktails'],['/mix-n-sip','/api/mix-n-sip'],['/bartending-classes','/api/bartending-classes']])('calendar first carries the chosen slot through %s intake and payment',async(path,endpoint)=>{

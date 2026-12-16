@@ -48,6 +48,7 @@ import { createVisitorPush } from './services/visitorPush.js';
 import { createGigPush } from './services/gigPush.js';
 import gigPushRouter from './routes/gigPush.js';
 import { createGigReminders } from './services/gigReminders.js';
+import { createAppointmentTexts } from './services/appointmentTexts.js';
 import liveVisitorChatRouter from './routes/liveVisitorChat.js';
 import { createLiveVisitorChat } from './services/liveVisitorChat.js';
 import { requireBankingMfa } from './services/bankingMfa.js';
@@ -4485,6 +4486,46 @@ const BASE_URL =
   (process.env.NODE_ENV === "production"
     ? "https://readybartending.com"
     : "http://localhost:3000");
+
+const appointmentTexts = createAppointmentTexts(pool, {
+  baseUrl: process.env.APPOINTMENT_PREFERENCES_URL || 'https://ready-bartending-gigs-portal.onrender.com',
+  enableEmailOffers: async (db, clientId, email) => {
+    await ensureCampaignConsent();
+    await db.query(`UPDATE clients SET email_campaign_opt_in=TRUE,email_opt_in_at=NOW()
+      WHERE id=$1 AND LOWER(TRIM(email))=$2`, [clientId, email]);
+  },
+});
+
+cron.schedule('* * * * *', () => appointmentTexts.tick().catch(error => console.error('Appointment text worker:', error.code || error.name)));
+
+app.all('/appointment-texts/:token', async (req, res, next) => {
+  if (!['GET', 'POST'].includes(req.method)) return next();
+  res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+  try {
+    const { token } = req.params;
+    const preferences = await appointmentTexts.inspect(token);
+    if (!preferences) return res.status(404).send('This preference link is unavailable.');
+    if (req.method === 'POST') {
+      if (req.body?.action === 'confirm') {
+        return (await appointmentTexts.confirm(token)) ? res.send('Your booking communication choices are saved.')
+          : res.status(409).send('These choices have already been confirmed or this link has expired.');
+      }
+      if (req.body?.action === 'disable') {
+        await appointmentTexts.disable(token);
+        return res.send('Appointment texts are turned off for this booking.');
+      }
+      return res.status(400).send('Choose a preference action.');
+    }
+    const pending = !preferences.activated_at && !preferences.disabled_at && !preferences.cancelled_at;
+    const choice = [preferences.has_texts && 'appointment texts for this booking', preferences.email_offers && 'Ready Bartending email news and offers'].filter(Boolean).join(' and ');
+    const button = pending ? '<button name="action" value="confirm">Confirm my choices</button>'
+      : preferences.has_texts && !preferences.disabled_at ? '<button name="action" value="disable">Turn off appointment texts</button>' : '';
+    return res.type('html').send(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Booking preferences</title><main><h1>Booking communication preferences</h1><p>${pending ? `You selected ${choice}.` : 'Manage texts for this booking.'}</p><form method="post">${button}</form></main></html>`);
+  } catch (error) {
+    console.error('Booking preferences error:', error.code || error.name);
+    return res.status(500).send('Could not update preferences. Please try again.');
+  }
+});
 
 const makeFeedbackToken = () => crypto.randomBytes(24).toString("hex");
 
@@ -15946,6 +15987,19 @@ if (!isBarCourse && !isAdminOverride) {
       phone: client_phone,
     });
 
+    const bookingPreferencesLink = async appointment => {
+      try {
+        return await appointmentTexts.register(appointment, {
+          clientId: clientRow.id,
+          recipient: req.body?.appointment_sms_opt_in === true ? normalizePhone(client_phone) : null,
+          offersEmail: req.body?.booking_email_offers_opt_in === true ? finalClientEmail.trim().toLowerCase() : null,
+        });
+      } catch (error) {
+        console.error('Booking preferences were not recorded:', error.code || error.name);
+        return null;
+      }
+    };
+
   let finalClientId = clientRow.id;
       if (!isAdminOverride && !isBarCourse) {
         const hourSlot = formattedTime.split(':')[0];
@@ -16202,6 +16256,7 @@ if (!isBarCourse && !isAdminOverride) {
 
         try {
           await sendAppointmentEmail({
+            preferencesLink: await bookingPreferencesLink(appt),
             title: appt.title,
             email: finalClientEmail,
             full_name: finalClientName,
@@ -16564,6 +16619,7 @@ if (resolvedCourseTrack === "WEEKENDS") {
 
     try {
       await sendAppointmentEmail({
+        preferencesLink: await bookingPreferencesLink(first),
         title,
         email: finalClientEmail,
         full_name: finalClientName,
@@ -17820,6 +17876,12 @@ app.patch('/appointments/:id', async (req, res) => {
             updatedAppointment[field]?.toString() !== existingAppointment[field]?.toString()
         );
 
+        const changedClient = String(updatedAppointment.client_id) !== String(existingAppointment.client_id);
+        if (scheduleChanged || changedClient) {
+            await appointmentTexts.change(updatedAppointment, { notify: notifyClient === true, changedClient })
+                .catch(error => console.error('Could not update appointment texts:', error.code || error.name));
+        }
+
         let notificationSent = false;
         if (notifyClient === true && scheduleChanged) {
             const clientRes = await pool.query('SELECT email, full_name FROM clients WHERE id = $1', [client_id]);
@@ -17977,6 +18039,9 @@ app.delete('/appointments/:id', async (req, res) => {
             `DELETE FROM appointments WHERE id = $1`,
             [appointmentId]
         );
+
+        await appointmentTexts.change(appointment, { cancelled: true })
+            .catch(error => console.error('Could not queue cancellation text:', error.code || error.name));
 
         // Send cancellation email
         await sendCancellationEmail({

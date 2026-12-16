@@ -80,18 +80,8 @@ const ClientSchedulingPage = () => {
   const [price, setPrice] = useState(0);
   const [bookingSuccess, setBookingSuccess] = useState(null);
 
-  const [showSmsModal, setShowSmsModal] = useState(false);
-  const [smsLoading, setSmsLoading] = useState(false);
-  const smsAnswered = useRef(false);
-
-  const hasAnsweredSms = () => {
-    if (smsAnswered.current) return true;
-    try {
-      return sessionStorage.getItem("smsModalDismissed") === "1";
-    } catch {
-      return false;
-    }
-  };
+  const [appointmentTexts, setAppointmentTexts] = useState(false);
+  const [emailOffers, setEmailOffers] = useState(false);
 
   const isStartApplication = searchParams.get("startApplication") === "true";
   const flow=appointmentFlow(selectedAppointmentType);
@@ -153,78 +143,6 @@ const ClientSchedulingPage = () => {
       setDisableTypeSelect(false);
     }
   }, [searchParams, isStartApplication]);
-
-  useEffect(() => {
-    const email = (clientEmail || "").trim().toLowerCase();
-    const phone = (clientPhone || "").trim();
-
-    if (hasAnsweredSms()) return;
-    // Wait until contact details are usable, rather than prompting mid-keystroke.
-    const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-    const validPhone = phone.replace(/\D/g, "").length >= 10;
-    if (!validEmail && !validPhone) return;
-    let cancelled = false;
-
-    const run = async () => {
-      try {
-        const qs = new URLSearchParams();
-
-        if (validEmail) qs.set("email", email);
-        if (validPhone) qs.set("phone", phone);
-
-        const res = await fetch(`${apiUrl}/api/clients/sms-consent?${qs.toString()}`);
-
-        if (!res.ok) return;
-
-        const data = await res.json();
-
-        const neverAnswered =
-          data.found &&
-          !data.smsOptInAt &&
-          !data.smsOptOutAt;
-
-        if (!cancelled && !hasAnsweredSms() && (!data.found || neverAnswered)) {
-          setShowSmsModal(true);
-        }
-      } catch {}
-    };
-
-    const timer = setTimeout(run, 400);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [clientEmail, clientPhone, apiUrl]);
-
-  const saveSmsConsent = async (optIn) => {
-    smsAnswered.current = true;
-    try {
-      sessionStorage.setItem("smsModalDismissed", "1");
-    } catch {}
-    const email = (clientEmail || "").trim().toLowerCase();
-    const phone = (clientPhone || "").trim();
-
-    setSmsLoading(true);
-
-    try {
-      const response = await fetch(`${apiUrl}/api/clients/sms-consent`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email,
-          phone,
-          smsOptIn: !!optIn,
-          source: "client-scheduling",
-        }),
-      });
-      if (!response.ok) throw new Error("SMS consent was not saved");
-    } catch (e) {
-      console.error("❌ Failed to save SMS consent:", e);
-    } finally {
-      setSmsLoading(false);
-      setShowSmsModal(false);
-    }
-  };
 
   const fetchAvailability = useCallback(async () => {
     if (!selectedDate || !selectedAppointmentType) return;
@@ -415,6 +333,8 @@ if(requestId===availabilityRequest.current) setAvailableSlots(finalSlots);
       client_name: clientName,
       client_email: clientEmail,
       client_phone: clientPhone,
+      appointment_sms_opt_in: appointmentTexts,
+      booking_email_offers_opt_in: emailOffers,
 
       date: isCourse
         ? cycleStartParam
@@ -556,6 +476,20 @@ if (isCourse) {
       />
 
       </>}
+      {!calendarFirst && (
+        <fieldset className="booking-selection">
+          <legend>Communication preferences</legend>
+          <label style={{ display: 'block' }}>
+            <input type="checkbox" checked={appointmentTexts} onChange={e => setAppointmentTexts(e.target.checked)} />
+            {' '}Text me appointment confirmations, reminders, and changes.
+          </label>
+          <label style={{ display: 'block' }}>
+            <input type="checkbox" checked={emailOffers} onChange={e => setEmailOffers(e.target.checked)} />
+            {' '}Email me Ready Bartending news and special offers.
+          </label>
+          <small>Optional. Confirm your choices from your booking email. Message and data rates may apply.</small>
+        </fieldset>
+      )}
       {!checkout && <>
       <label>Select Appointment Type:</label>
       <select
@@ -649,42 +583,6 @@ if (isCourse) {
       {availabilityLoading && <p role="status">Checking available times…</p>}
       {availabilityError && <p role="alert">{availabilityError} <button onClick={fetchAvailability}>Retry</button></p>}
       {checkout && !availabilityLoading && !availabilityError && !availableSlots.some(slot=>slot.start_time.slice(0,5)===selectedBooking.start_time && slot.end_time.slice(0,5)===selectedBooking.end_time) && <p role="alert">This time is no longer available. Please choose another date or time.</p>}
-      {showSmsModal && (
-        <div className="modal-overlay">
-          <div className="modal-content">
-            <h3>Want text updates?</h3>
-
-            <p style={{ fontSize: 14, lineHeight: 1.4 }}>
-              Get updates, occasional offers, and upcoming event announcements by text.
-              Msg &amp; data rates may apply. Reply STOP to opt out, HELP for help.
-            </p>
-
-            <div
-              style={{
-                display: "flex",
-                gap: 10,
-                justifyContent: "flex-end",
-                marginTop: 14,
-              }}
-            >
-              <button
-                disabled={smsLoading}
-                onClick={() => saveSmsConsent(false)}
-              >
-                No thanks
-              </button>
-
-              <button
-                className="primary-btn"
-                disabled={smsLoading}
-                onClick={() => saveSmsConsent(true)}
-              >
-                Yes, text me
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

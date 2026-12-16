@@ -1545,6 +1545,7 @@ const sendAppointmentEmail = async ({
   time,
   end_time,
   description,
+  preferencesLink,
 }) => {
   const transporter = getTransporter("EMAIL_USER");
   const schedulingEmail = "readybartending.schedule@gmail.com";
@@ -1565,6 +1566,8 @@ const sendAppointmentEmail = async ({
       </ul>
 
       ${appointmentMeetingHtml(title)}
+
+      ${preferencesLink ? `<p><a href="${preferencesLink}">Confirm your booking communication choices</a></p>` : ''}
 
       <p>Thank you!</p>
       <p>Best regards,<br>Your Team</p>
