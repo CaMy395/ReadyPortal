@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { getReportDate } from "./profitReportDate";
+import LogGigMileage from "./LogGigMileage";
 import { ArrowUpRight, CalendarClock, CalendarDays, Car, CheckCircle2, ClipboardList, DollarSign, Inbox, QrCode, TrendingDown, TrendingUp } from "lucide-react";
 
 const AdminDashboard = ({ canViewFinance = false }) => {
@@ -352,11 +353,11 @@ const AdminDashboard = ({ canViewFinance = false }) => {
   /* ============================
      🚗 Mileage
   ============================ */
-  useEffect(() => {
-    const fetchMileage = async () => {
+  const fetchMileage = useCallback(async () => {
+      if (!userId) return;
       try {
-        const year = new Date().getFullYear();
-        const res = await fetch(`${apiUrl}/api/mileage/${userId}?year=${year}`);
+        const res = await fetch(`${apiUrl}/api/mileage/${userId}?year=${currentYear}`);
+        if (!res.ok) throw new Error('Could not load mileage');
         const data = await res.json();
 
         const totalMiles = Array.isArray(data)
@@ -367,10 +368,8 @@ const AdminDashboard = ({ canViewFinance = false }) => {
       } catch (err) {
         console.error("❌ Mileage error:", err);
       }
-    };
-
-    if (userId) fetchMileage();
-  }, [userId, apiUrl]);
+  }, [userId, apiUrl, currentYear]);
+  useEffect(() => { fetchMileage(); }, [fetchMileage]);
 
   /* ============================
      Post Announcement
@@ -591,6 +590,7 @@ const AdminDashboard = ({ canViewFinance = false }) => {
           <h3>🚗 My Mileage (Round-Trip)</h3>
           <p className="earnings-amount">{Number(mileageTotal).toFixed(2)} mi</p>
           <small>Calculated from your saved address</small>
+          <LogGigMileage apiUrl={apiUrl} year={currentYear} onLogged={fetchMileage} />
         </div>
 
         {/* ROW 3 — ADMIN TOOLS / ANNOUNCEMENTS */}

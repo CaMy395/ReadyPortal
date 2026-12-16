@@ -7040,6 +7040,88 @@ app.post('/gigs/:gigId/check-out', async (req, res) => {
 
 
 
+app.get('/api/admin/mileage/missing-gigs', async (req, res) => {
+  const year = Number(req.query.year || moment.tz('America/New_York').year());
+  if (!Number.isInteger(year) || year < 2000 || year > 2100) {
+    return res.status(400).json({ error: 'Choose a valid year.' });
+  }
+  try {
+    const userId = req.adminAccess.userId;
+    const { rows } = await pool.query(`
+      SELECT g.id, g.date::date::text AS date, g.client, g.event_type, g.location,
+        (EXISTS (SELECT 1 FROM GigAttendance a WHERE a.gig_id=g.id AND a.user_id=$1
+          AND a.check_in_time IS NOT NULL)
+         OR EXISTS (SELECT 1 FROM payouts p WHERE p.gig_id=g.id AND p.staff_id=$1)) AS has_work_record,
+        COALESCE($1=ANY(g.claimed_by_ids),FALSE) AS assigned
+      FROM gigs g
+      WHERE EXTRACT(YEAR FROM g.date)=$2
+        AND g.date::date <= (NOW() AT TIME ZONE 'America/New_York')::date
+        AND LOWER(COALESCE(to_jsonb(g)->>'status','')) NOT IN ('canceled','cancelled')
+        AND NULLIF(TRIM(g.location),'') IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM gig_mileage m WHERE m.user_id=$1 AND m.gig_id=g.id)
+      ORDER BY has_work_record DESC, assigned DESC, g.date DESC, g.id DESC`, [userId, year]);
+    res.json(rows);
+  } catch (error) {
+    console.error('Missing mileage gig lookup failed:', error.code || error.name);
+    res.status(500).json({ error: 'Could not load past gigs.' });
+  }
+});
+
+app.post('/api/admin/mileage/log-gigs', async (req, res) => {
+  const { gigIds, startAddress } = req.body || {};
+  if (!Array.isArray(gigIds) || !gigIds.length || gigIds.length > 25
+    || gigIds.some(id => !Number.isSafeInteger(id) || id <= 0)
+    || (startAddress != null && (typeof startAddress !== 'string' || startAddress.length > 400))) {
+    return res.status(400).json({ error: 'Select up to 25 gigs and enter a valid starting address.' });
+  }
+  try {
+    const userId = req.adminAccess.userId;
+    const user = await pool.query('SELECT address FROM users WHERE id=$1', [userId]);
+    const origin = startAddress?.trim() || user.rows[0]?.address?.trim();
+    if (!origin) return res.status(400).json({ error: 'Add an address to your profile or enter a starting address.' });
+
+    const uniqueIds = [...new Set(gigIds)];
+    const { rows: gigs } = await pool.query(`
+      SELECT g.id, g.location,
+        EXISTS (SELECT 1 FROM gig_mileage m WHERE m.user_id=$1 AND m.gig_id=g.id) AS logged
+      FROM gigs g WHERE g.id=ANY($2::int[])
+        AND g.date::date <= (NOW() AT TIME ZONE 'America/New_York')::date
+        AND LOWER(COALESCE(to_jsonb(g)->>'status','')) NOT IN ('canceled','cancelled')
+        AND NULLIF(TRIM(g.location),'') IS NOT NULL`, [userId, uniqueIds]);
+    if (gigs.length !== uniqueIds.length) {
+      return res.status(400).json({ error: 'Every selection must be a past gig with a location.' });
+    }
+
+    const results = [];
+    for (const gig of gigs) {
+      if (gig.logged) {
+        results.push({ id: gig.id, status: 'already_logged' });
+        continue;
+      }
+      try {
+        const destination = gig.location.trim();
+        const [outbound, inbound] = await Promise.all([
+          getDrivingMiles(origin, destination), getDrivingMiles(destination, origin),
+        ]);
+        const miles = Number((outbound + inbound).toFixed(2));
+        if (!Number.isFinite(miles) || miles < 0) throw new Error('Invalid mileage');
+        const posted = await pool.query(`
+          INSERT INTO gig_mileage (gig_id,user_id,start_address,end_address,miles,source)
+          VALUES ($1,$2,$3,$4,$5,'home_to_gig') ON CONFLICT (gig_id,user_id,source) DO NOTHING`,
+        [gig.id, userId, origin, destination, miles]);
+        results.push({ id: gig.id, status: posted.rowCount ? 'logged' : 'already_logged', miles });
+      } catch (error) {
+        console.error('Manual gig mileage failed:', gig.id, error.code || error.name);
+        results.push({ id: gig.id, status: 'failed' });
+      }
+    }
+    res.json(results);
+  } catch (error) {
+    console.error('Manual mileage save failed:', error.code || error.name);
+    res.status(500).json({ error: 'Could not save mileage.' });
+  }
+});
+
 app.get('/api/mileage/:userId', async (req, res) => {
   const { userId } = req.params;
   const year = req.query.year || new Date().getFullYear();
