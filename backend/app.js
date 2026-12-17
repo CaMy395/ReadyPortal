@@ -1886,7 +1886,13 @@ app.put("/api/site/admin/globals/:globalKey", async (req, res) => {
 // ✅ POST endpoint to add a new gig
 // ✅ Known venues checked BEFORE Google geocoding
 // ============================
+let gigCreationSchema;
+
 app.post("/gigs", async (req, res) => {
+  const requestId = req.body?.creationRequestId ?? null;
+  if (requestId !== null && (typeof requestId !== 'string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(requestId))) {
+    return res.status(400).json({ error: 'Invalid gig submission reference.' });
+  }
   const {
     client,
     client_email,
@@ -1917,6 +1923,14 @@ app.post("/gigs", async (req, res) => {
   } = req.body;
 
   try {
+    await (gigCreationSchema ??= pool.query(`
+      ALTER TABLE gigs ADD COLUMN IF NOT EXISTS creation_request_id uuid;
+      CREATE UNIQUE INDEX IF NOT EXISTS gigs_creation_request_id_unique ON gigs(creation_request_id);
+    `).catch(error => { gigCreationSchema = undefined; throw error; }));
+    if (requestId) {
+      const saved = await pool.query('SELECT * FROM gigs WHERE creation_request_id=$1', [requestId]);
+      if (saved.rowCount) return res.status(200).json(saved.rows[0]);
+    }
     // ==================================================
     // 📍 RESOLVE COORDINATES
     // ==================================================
@@ -1996,14 +2010,16 @@ app.post("/gigs", async (req, res) => {
         on_site_parking,
         local_parking,
         NDA,
-        establishment
+        establishment,
+        creation_request_id
       )
       VALUES (
         $1, $2, $3, $4, $5, $6, $7, $8, $9,
         $10, $11, $12, $13, $14, $15,
         $16, $17, $18, $19, $20, $21,
-        $22, $23, $24, $25, $26
+        $22, $23, $24, $25, $26, $27
       )
+      ON CONFLICT (creation_request_id) DO NOTHING
       RETURNING *;
     `;
 
@@ -2053,11 +2069,19 @@ app.post("/gigs", async (req, res) => {
       local_parking ?? "N/A",
       NDA ?? false,
       establishment ?? "home",
+      requestId,
     ];
 
     const result = await pool.query(query, values);
 
     const newGig = result.rows[0];
+    if (!newGig) {
+      const saved = await pool.query('SELECT * FROM gigs WHERE creation_request_id=$1', [requestId]);
+      return saved.rowCount ? res.status(200).json(saved.rows[0])
+        : res.status(409).json({ error: 'Gig submission could not be confirmed. Refresh the gigs list before trying again.' });
+    }
+
+    res.status(201).json(newGig);
 
     // Notify opted-in staff independently of the email loop. A push outage
     // must never prevent a gig from being created or its emails from sending.
@@ -2172,16 +2196,13 @@ app.post("/gigs", async (req, res) => {
       );
     }
 
-    return res
-      .status(201)
-      .json(newGig);
-
   } catch (error) {
     console.error(
       "❌ Error adding gig:",
       error
     );
 
+    if (res.headersSent) return;
     return res.status(500).json({
       error: "Failed to add gig",
     });

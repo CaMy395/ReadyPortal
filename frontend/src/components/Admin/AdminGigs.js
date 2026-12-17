@@ -1,5 +1,6 @@
 // src/components/AdminGigs.js
 import React, { useState, useEffect, useRef } from 'react';
+import { gigCreateRequest } from '../../utils/gigCreateRequest';
 
 const AdminGigs = () => {
   const apiUrl = process.env.REACT_APP_API_URL || 'http://localhost:3001';
@@ -33,6 +34,7 @@ const AdminGigs = () => {
   const [users, setUsers] = useState([]);
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
+  const requestRef = useRef(null);
 
   useEffect(() => {
     const fetchUsers = async () => {
@@ -123,10 +125,11 @@ const AdminGigs = () => {
     console.log('Submitting Gig Data:', gigData);
 
     try {
+      requestRef.current = gigCreateRequest(requestRef.current, gigData);
       const response = await fetch(`${apiUrl}/gigs`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(gigData),
+        body: JSON.stringify({ ...gigData, creationRequestId: requestRef.current.id }),
       });
 
       if (!response.ok) {
@@ -135,6 +138,7 @@ const AdminGigs = () => {
       }
 
       const newGigResponse = await response.json();
+      requestRef.current = null;
       console.log('Gig added successfully:', newGigResponse);
       alert('Gig added successfully!');
 
@@ -176,7 +180,7 @@ const AdminGigs = () => {
     <div className="schedule-admin-workspace add-gig-workspace">
       <header className="schedule-admin-header"><div><span>SCHEDULE & EVENTS</span><h1>Add a gig</h1><p>Create a staffed event and publish it to the gig schedule.</p></div></header>
 
-      <form className="schedule-admin-panel schedule-admin-form" onSubmit={handleSubmit}>
+      <form className="schedule-admin-panel schedule-admin-form" onSubmit={handleSubmit} aria-busy={submitting}>
         <label>
           <strong>Client Name: </strong>
           <input type="text" name="client" value={newGig.client} onChange={handleChange} required />

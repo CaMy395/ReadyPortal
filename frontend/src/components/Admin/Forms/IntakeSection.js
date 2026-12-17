@@ -1,5 +1,6 @@
 import RowActions from "../../RowActions";
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { gigCreateRequest } from '../../../utils/gigCreateRequest';
 import '../../../App.css';
 import { useNavigate } from 'react-router-dom'; // Add this at the top
 
@@ -14,6 +15,9 @@ const IntakeSection = ({ intakeForms }) => {
   const [showHidden, setShowHidden] = useState(false);
   const [editingGig, setEditingGig] = useState(null);
   const [showGigEditor, setShowGigEditor] = useState(false);
+  const [submittingGig, setSubmittingGig] = useState(false);
+  const submittingRef = useRef(false);
+  const requestRef = useRef(null);
 
   useEffect(() => {
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
@@ -27,6 +31,9 @@ const IntakeSection = ({ intakeForms }) => {
   const toggleShowHidden = () => setShowHidden(prev => !prev);
   const handleRemove = (id) => setHiddenIds(prev => [...new Set([...prev, id])]);
   const handleSubmitGig = async () => {
+    if (!editingGig || submittingRef.current) return;
+    submittingRef.current = true;
+    setSubmittingGig(true);
     const apiUrl = process.env.REACT_APP_API_URL || 'http://localhost:3001';
 
     const gigData = {
@@ -59,12 +66,16 @@ const IntakeSection = ({ intakeForms }) => {
     };
 
     try {
+      requestRef.current = gigCreateRequest(requestRef.current, gigData);
       const response = await fetch(`${apiUrl}/gigs`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(gigData),
+        body: JSON.stringify({ ...gigData, creationRequestId: requestRef.current.id }),
       });
       if (response.ok) {
+        requestRef.current = null;
+        setShowGigEditor(false);
+        setEditingGig(null);
         alert('Gig added successfully!');
       } else {
         const errorMessage = await response.text();
@@ -73,10 +84,10 @@ const IntakeSection = ({ intakeForms }) => {
     } catch (error) {
       console.error('Error adding gig:', error);
       alert('Error adding gig. Please try again.');
+    } finally {
+      submittingRef.current = false;
+      setSubmittingGig(false);
     }
-
-    setShowGigEditor(false);
-    setEditingGig(null);
   };
 
   const visibleForms = intakeForms.filter(form => showHidden || !hiddenIds.includes(form.id));
@@ -206,8 +217,10 @@ const formatDate = (dateStr) => {
             <label>Backup Needed: <input value={editingGig.backup_needed || 1} onChange={e => setEditingGig({ ...editingGig, backup_needed: e.target.value })} /></label>
             <label>Confirmed: <select value={editingGig.confirmed ? 'Yes' : 'No'} onChange={e => setEditingGig({ ...editingGig, confirmed: e.target.value === 'Yes' })}><option value="Yes">Yes</option><option value="No">No</option></select></label>
             <div style={{ marginTop: '10px' }}>
-              <button onClick={handleSubmitGig} style={{ marginRight: '5px' }}>Submit Gig</button>
-              <button onClick={() => setShowGigEditor(false)}>Cancel</button>
+              <button type="button" onClick={handleSubmitGig} disabled={submittingGig} aria-busy={submittingGig} style={{ marginRight: '5px' }}>
+                {submittingGig ? 'Saving gig…' : 'Submit Gig'}
+              </button>
+              <button type="button" disabled={submittingGig} onClick={() => setShowGigEditor(false)}>Cancel</button>
             </div>
           </div>
         </div>
