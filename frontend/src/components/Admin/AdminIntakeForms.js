@@ -1,3 +1,4 @@
+import { ExpressQueue } from './ExpressAdmin';
 import React, { useEffect, useMemo, useState } from 'react';
 import { FaClipboardList, FaCocktail, FaGraduationCap, FaUsers, FaWineGlassAlt } from 'react-icons/fa';
 import '../../App.css';
@@ -184,6 +185,7 @@ const AdminIntakeForms = () => {
         </div>
       </header>
 
+      <ExpressQueue />
       <section className="intake-summary-grid">
         <article><span>ALL FORMS</span><strong>{totalCount}</strong><small>{search ? 'Matching your search' : 'Across every service'}</small></article>
         <article><span>CURRENT VIEW</span><strong>{counts[activeTab] || 0}</strong><small>{activeTabInfo.label}</small></article>

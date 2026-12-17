@@ -50,8 +50,9 @@ import { createGigPush } from './services/gigPush.js';
 import gigPushRouter from './routes/gigPush.js';
 import { createGigReminders } from './services/gigReminders.js';
 import { createAppointmentTexts } from './services/appointmentTexts.js';
+import { expressBookings } from './services/expressBookings.js';
 import { createClientBookingAccess } from './services/clientBookingAccess.js';
-import { sendClientBookingLinkEmail } from './emailService.js';
+import { sendExpressInvite, sendClientBookingLinkEmail } from './emailService.js';
 import liveVisitorChatRouter from './routes/liveVisitorChat.js';
 import { createLiveVisitorChat } from './services/liveVisitorChat.js';
 import { requireBankingMfa } from './services/bankingMfa.js';
@@ -4499,6 +4500,9 @@ const clientBookingAccess = createClientBookingAccess(pool, {
   baseUrl: process.env.PUBLIC_SITE_URL || 'https://ready-bartending-gigs-portal.onrender.com',
 });
 cron.schedule('37 3 * * *', () => clientBookingAccess.cleanup().catch(error => console.error('Booking link cleanup:', error.code || error.name)));
+
+const expressDesk = expressBookings(pool,clientBookingAccess,sendExpressInvite);
+expressDesk.mount(app);
 
 app.post('/api/client-bookings/request-link', (req, res) => {
   const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
@@ -13915,6 +13919,7 @@ app.get("/client/profile", async (req, res) => {
     );
     const client = clientRes.rows[0];
     if (!client) return res.status(404).json({ error: "Client not found" });
+    if (access.express_issued) client.express = await expressDesk.profile(access);
     const campaignPhone = normalizePhone(client.phone);
     client.sms_campaign_opt_in = Boolean(campaignPhone && campaignPhone === client.sms_campaign_opt_in);
 

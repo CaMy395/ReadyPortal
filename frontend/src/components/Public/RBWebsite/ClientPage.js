@@ -1,3 +1,4 @@
+import ExpressBooking from './ExpressBooking';
 import { API_BASE_URL } from "../../../apiConfig";
 import React, { useEffect, useMemo, useState } from "react";
 import axios from "axios";
@@ -88,7 +89,7 @@ export default function ClientPage({ preferencesOnly = false }) {
     setLinkStatus('');
     try {
       await axios.post(`${API_BASE}/api/client-bookings/request-link`, { email: linkEmail.trim() });
-      setLinkStatus('If this email matches a booking, we’ll send you a private link. The link expires in 30 minutes.');
+      setLinkStatus('If this email matches a booking or an Express Booking profile, we’ll send you a private link. The link expires in 30 minutes.');
     } catch (error) {
       setLinkStatus(error.response?.data?.error || 'Could not request a link. Try again.');
     } finally {
@@ -149,7 +150,7 @@ export default function ClientPage({ preferencesOnly = false }) {
           {!client && !preferencesOnly ? (
             <form className="client-pref-section" onSubmit={requestLink}>
               <h1 className="client-pref-section-title">Find your bookings</h1>
-              <p>Enter the email address you used to book with Ready Bartending.</p>
+              <p>Enter your booking email for a private link. Express Booking is available for invited clients.</p>
               <label htmlFor="booking-email">Booking email</label>
               <input id="booking-email" type="email" autoComplete="email" maxLength={254} required
                 value={linkEmail} onChange={event => setLinkEmail(event.target.value)} />
@@ -166,6 +167,7 @@ export default function ClientPage({ preferencesOnly = false }) {
             <>
               {!preferencesOnly && (
                 <>
+                  {client.express && <ExpressBooking client={client} token={token} past={pastBookings} />}
                   <div className="client-profile-stats">
                     <div className="stat-card">
                       <div className="stat-label">Total Spent</div>

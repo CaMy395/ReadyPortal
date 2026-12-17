@@ -1,0 +1,13 @@
+.express-booking { padding:18px; border:1px solid #92846680; border-radius:16px; margin:16px 0; overflow-wrap:anywhere; line-height:1.5; text-align:left; }
+.express-booking article { border-top:1px solid #92846680; padding:14px 0; margin-top:12px; }
+.express-booking summary { cursor:pointer; font-weight:700; }
+.express-booking fieldset { min-width:0; margin:0; padding:0; border:none; }
+.express-booking label { display:block; margin:8px 0; font-size:15px; }
+.express-booking :is(input:not([type=checkbox]),textarea,select) { display:block; box-sizing:border-box; width:100%; min-width:0; padding:10px; border:1px solid #ababa8; background:#fff; color:#171717; font-size:16px; border-radius:8px; }
+.express-booking input[type=checkbox] { width:18px; height:18px; margin:0 8px 0 0; vertical-align:middle; }
+.express-booking button { background:#f4eee4; color:#302611; border:1px solid #c8bda8; margin:6px 6px 6px 0; padding:10px 14px; border-radius:9px; font-weight:600; cursor:pointer; }
+.express-booking button.express-primary { background:#193e37; color:white; }
+.express-booking button:disabled { opacity:.55; }
+.express-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(135px,100%),1fr)); gap:10px; }
+.express-option { display:flex; justify-content:space-between; align-items:center; min-height:46px; }
+.express-booking .express-option input[type=number] { width:80px; }

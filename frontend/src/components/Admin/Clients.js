@@ -1,3 +1,4 @@
+import { ExpressProfile } from './ExpressAdmin';
 import RowActions from "../RowActions";
 import React, { useEffect, useRef, useState } from 'react';
 import { API_BASE_URL } from '../../apiConfig';
@@ -368,6 +369,7 @@ const Clients = () => {
                                     <p><strong>Marketing texts:</strong> {clientHistory.client.sms_campaign_opt_in ? 'Opted in' : 'Not opted in'}</p>
                                 </div>
 
+                                <ExpressProfile key={"express"+clientHistory.client.id} client={clientHistory.client} />
                                 <ClientPreferencesLink key={clientHistory.client.id} clientId={clientHistory.client.id} />
 
                                 <div className="client-history-summary">

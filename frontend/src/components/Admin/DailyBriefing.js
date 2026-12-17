@@ -6,7 +6,7 @@ import RoutineControls from "./RoutineControls";
 import "./DailyBriefing.css";
 
 const sources = {
-  tasks: "/tasks", gigs: "/gigs", appointments: "/appointments",
+  express: "/api/admin/express-requests", tasks: "/tasks", gigs: "/gigs", appointments: "/appointments",
   quotes: "/api/quotes", payments: "/api/client-appointment-balances",
 };
 const day = value => String(value || "").slice(0, 10);
@@ -59,6 +59,7 @@ export default function DailyBriefing({token, onNavigate}) {
   const hour = Number(new Intl.DateTimeFormat("en-US", {hour:"2-digit", hourCycle:"h23", timeZone:"America/New_York"}).format(new Date()));
   const today = new Intl.DateTimeFormat("sv-SE", {timeZone:"America/New_York"}).format(new Date());
   const groups = data && sections(data,today);
+  if (groups) groups.unshift(["Pending express requests","/admin/intake-forms",data.express?.filter(r=>r.status==="Pending").map(r=>r.business+" · "+r.details.date+" · "+r.details.event)]);
   const evening = hour >= 17;
   const due = data?.tasks?.filter(t => !t.completed && t.due_date && day(t.due_date) <= today);
   return <div className="ready-brief">

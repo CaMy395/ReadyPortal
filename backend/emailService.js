@@ -1590,6 +1590,13 @@ const sendAppointmentEmail = async ({
   }
 };
 
+export const sendExpressInvite = (email,link) => getTransporter('EMAIL_USER').sendMail({
+  from: process.env.EMAIL_USER, to: email, subject:'Your Ready Bartending Express Booking invitation',
+  text: 'Request your next event using your saved venue and contact details. Open your private link within 30 minutes: '+link+
+    '\n\nBookmark this page for future requests: https://ready-bartending-gigs-portal.onrender.com/my-bookings'+
+    '\nEnter your booking email for a fresh private link. Requests are subject to availability and quote approval.',
+});
+
 const sendClientBookingLinkEmail = (email, link) => getTransporter('EMAIL_USER').sendMail({
   from: process.env.EMAIL_USER,
   to: email,
