@@ -1,8 +1,12 @@
 import React, { useEffect, useState } from "react";
+import { Wallet, Route, Star, FolderOpen, Martini, BookOpen, Mail, CalendarDays } from "lucide-react";
+import TermsModal from "../Homepage/TermsModal";
+import "./UserDashboard.css";
 import { Link } from "react-router-dom";
 import { dateOnlyKey, easternTodayKey } from "../../utils/dateOnly";
 
 const UserDashboard = () => {
+  const [handbookOpen, setHandbookOpen] = useState(false);
   const [claimedGigs, setClaimedGigs] = useState([]);
   const [earnings, setEarnings] = useState(0);
   const [mileageTotal, setMileageTotal] = useState(0);
@@ -112,23 +116,23 @@ const UserDashboard = () => {
       <div className="dashboard-grid">
         {/* 💰 Earnings */}
         <div className="card">
-          <h3>💰 This Month's Earnings</h3>
+          <h3><Wallet aria-hidden="true" /> This Month's Earnings</h3>
           <p className="earnings-amount">${earnings.toFixed(2)}</p>
         </div>
 
         {/* 🚗 Mileage */}
         <div className="card">
-          <h3>🚗 Miles Logged (This Year)</h3>
+          <h3><Route aria-hidden="true" /> Miles Logged (This Year)</h3>
           <p className="earnings-amount">{mileageTotal.toFixed(2)} mi</p>
           <small>Automatically tracked from your address</small>
         </div>
 
         {/* ⭐ My Rating */}
         <div className="card">
-          <h3>⭐ My Client Rating</h3>
+          <h3><Star aria-hidden="true" /> My Client Rating</h3>
           {myRating ? (
             <>
-              <p className="earnings-amount">⭐ {Number(myRating.avg || 0).toFixed(2)}</p>
+              <p className="earnings-amount"><Star aria-hidden="true" /> {Number(myRating.avg || 0).toFixed(2)}</p>
               <small>Based on {myRating.count || 0} client reviews</small>
             </>
           ) : (
@@ -138,25 +142,26 @@ const UserDashboard = () => {
 
         {/* 📎 Staff Resources */}
         <div className="card">
-          <h3>📎 Staff Resources</h3>
+          <h3><FolderOpen aria-hidden="true" /> Staff Resources</h3>
           <div className="resource-list-items">
             <div className="resource-item">
-              <Link to="/gigs/cocktails-ingredients">🍸 Cocktail Ingredients</Link>
+              <Link to="/gigs/cocktails-ingredients"><Martini aria-hidden="true" /> Cocktail Ingredients</Link>
             </div>
             <div className="resource-item">
-              <a href="/resources/bartender_guide.pdf" target="_blank" rel="noopener noreferrer">
-                📘 Bartender Handbook (PDF)
-              </a>
+              <button type="button" onClick={() => setHandbookOpen(true)}>
+                <BookOpen aria-hidden="true" /> Staff Handbook
+              </button>
+              {handbookOpen && <TermsModal open role="user" readOnly onClose={() => setHandbookOpen(false)} />}
             </div>
             <div className="resource-item">
-              <a href="mailto:readybartending.schedule@gmail.com">📧 Contact Supervisor</a>
+              <a href="mailto:readybartending.schedule@gmail.com"><Mail aria-hidden="true" /> Contact Supervisor</a>
             </div>
           </div>
         </div>
 
         {/* 🗓 Upcoming Gigs */}
         <div className="card">
-          <h3>🗓 My Upcoming Gigs</h3>
+          <h3><CalendarDays aria-hidden="true" /> My Upcoming Gigs</h3>
           {claimedGigs.length === 0 ? (
             <p>No upcoming gigs.</p>
           ) : (

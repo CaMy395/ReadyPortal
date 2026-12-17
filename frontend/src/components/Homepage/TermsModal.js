@@ -6,6 +6,7 @@ const STAFF_HANDBOOK_DATE = "August 2026";
 
 const TermsModal = ({
   open = false,
+  readOnly = false,
   onClose,
   onW9Upload,
   onIDUpload,
@@ -303,6 +304,7 @@ const TermsModal = ({
               version supersedes prior Ready staff handbook versions.
             </p>
 
+            {!readOnly && <>
             <hr style={{ margin: "22px 0", opacity: 0.3 }} />
 
             <h3>Required Registration Documents</h3>
@@ -310,6 +312,7 @@ const TermsModal = ({
               Complete all required uploads below before returning to the
               registration form.
             </p>
+            </>}
           </>
         )}
 
@@ -328,6 +331,7 @@ const TermsModal = ({
           </>
         )}
 
+        {!readOnly && <>
         {/* ================= ID UPLOAD (ALL USERS) ================= */}
         <div style={{ marginTop: 20 }}>
           <label>Upload Government ID:</label>
@@ -432,6 +436,7 @@ const TermsModal = ({
           </>
         )}
 
+        </>}
         <div
           style={{
             marginTop: 24,
