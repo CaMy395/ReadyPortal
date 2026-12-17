@@ -15,7 +15,7 @@ test('completed staffing starts a new request without reusing the original date'
 });
 
 test('only approved Elegance drafts apply the staffing rates',()=>{
-  const row={details:{start:'20:00',end:'01:00',services}};
-  expect(draftFor(row).items[0].unitPrice).toBe(0);
+  const row={details:{guests:80,start:'20:00',end:'01:00',services}};
+  expect(draftFor(row).items.map(i=>i.amount)).toEqual([400,110]);
   expect(draftFor({...row,elegance:true}).items.map(i=>i.amount)).toEqual([340,70]);
 });

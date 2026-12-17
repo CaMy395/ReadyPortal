@@ -5,6 +5,7 @@ import '../../expressBooking.css';
 const choices=['Bartender','Server','Barback','Help Staff','Mobile Bar','Full Bar Package','Bounce House','Bounce House - Slide','Popcorn Machine','Cotton Candy Machine','Snow Cone Machine','Other'];
 export default function ExpressBooking({client,token,past}) {
   const profile=client.express;
+  const history=past.filter(b=>!['cancelled','canceled'].includes(String(b.status).toLowerCase()));
   const [requests,setRequests]=useState(profile.requests);
   const [draft,setDraft]=useState(null);
   const [message,setMessage]=useState('');
@@ -35,10 +36,10 @@ export default function ExpressBooking({client,token,past}) {
   }
   return <section className="client-pref-section express-booking">
     <small>EXPRESS BOOKING</small>
-    <h2>{profile.business}</h2>
+    <h2>{profile.standard ? "Plan your next event" : profile.business}</h2>
     <p>{client.full_name} · {client.email}</p>
     {!draft ? <>
-      <p>{profile.address}</p>
+      {profile.address && <p>{profile.address}</p>}
       <button type="button" className="express-primary" onClick={()=>start()}>Request new booking</button>
       {requests.length>0 && <button type="button" onClick={()=>start(requests[0].details)}>Repeat last request</button>}
       {requests.map(({id,details,status})=><article key={id}>
@@ -54,9 +55,9 @@ export default function ExpressBooking({client,token,past}) {
           {job.date} · {job.services.map(s=>s.qty+' × '+s.name).join(', ')}
         </button>)}
       </article>}
-      {past.length>0 && <details><summary>Start from a past appointment</summary>
+      {history.length>0 && <details><summary>Start from a past appointment</summary>
         <p>Check the times and choose services for the new date.</p>
-        {past.map(b=><button key={b.id} type="button" onClick={()=>start({event:(b.title || '').slice(0,120),start:(b.time || '').slice(0,5),end:(b.end_time || '').slice(0,5)})}>{b.date} · {b.title}</button>)}
+        {history.map(b=><button key={b.id} type="button" onClick={()=>start({event:(b.title || '').slice(0,120),start:(b.time || '').slice(0,5),end:(b.end_time || '').slice(0,5)})}>{b.date} · {b.title}</button>)}
       </details>}
     </> : <form onSubmit={submit}>
       <fieldset disabled={busy}>

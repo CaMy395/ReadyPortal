@@ -22,7 +22,13 @@ export function ExpressProfile({client}) {
     setBusy(true);
     setMessage('');
     try {
-      if (kind==='invite') {
+      if (kind==='auto') {
+        if (!window.confirm('Remove saved partner settings and use automatic eligibility with standard pricing?')) return;
+        await call(path,'DELETE',{email:client.email});
+        setProfile(await call(path));
+        setChanged(false);
+        setMessage('Automatic eligibility restored.');
+      } else if (kind==='invite') {
         await call(path+'/invite','POST',{email:client.email});
         setMessage('Invitation sent to '+client.email);
       } else {
@@ -37,7 +43,18 @@ export function ExpressProfile({client}) {
   return <details className="express-booking" onToggle={e=>{if(e.currentTarget.open && !profile) action('load');}}>
     <summary>Express Booking</summary>
     {profile && <fieldset disabled={busy}>
-      <label><input type="checkbox" checked={profile.enabled} onChange={e=>update({enabled:e.target.checked})}/>Enable Express Booking</label>
+      <label>Express Booking access
+        <select value={profile.automatic?'auto':profile.enabled?'partner':'off'} onChange={e=>{
+          const value=e.target.value;
+          if(value==='auto') action('auto');
+          else update({automatic:false,enabled:value==='partner'});
+        }}>
+          <option value="auto">Automatic · Standard</option>
+          <option value="partner">Preferred partner</option>
+          <option value="off">Disabled</option>
+        </select>
+      </label>
+      {profile.automatic && <p>{profile.qualifies?'Eligible for Standard Express Booking.':'Standard access starts after a qualifying event.'}</p>}
       {profile.enabled && <>
         <label>Business name<input maxLength={120} value={profile.business || ''} onChange={e=>update({business:e.target.value})}/></label>
         <label>Default event address<input maxLength={300} value={profile.address || ''} onChange={e=>update({address:e.target.value})}/></label>
@@ -55,16 +72,18 @@ export function draftFor(row) {
   const d=row.details;
   const time=t=>Number(t.slice(0,2))*60+Number(t.slice(3));
   const minutes=(time(d.end)-time(d.start)+1440)%1440;
-  const rates=items.find(item=>item.id===23)?.addOns || [];
+  const catalog=row.elegance ? items.find(item=>item.id===23)
+    : items.find(item=>/^Event Staffing /.test(item.name) && Number(item.name.match(/\d+/)?.[0])>=d.guests);
+  const rates=catalog?.addOns || [];
   const lines=[];
   for(const service of d.services){
-    const base={Bartender:2301,Server:2303,Barback:2305}[service.name];
-    const rate=row.elegance && rates.find(r=>r.id===base);
+    const role=service.name==='Barback'?'Bar-Back':service.name;
+    const rate=rates.find(r=>r.name===role && r.description==='4 hours');
     const add=(name,description,unitPrice,quantity)=>lines.push({name,description,unitPrice,quantity,amount:unitPrice*quantity});
     if (!rate || minutes%60 || minutes<240) add(service.name,'Review pricing',0,service.qty);
     else {
       add(rate.name,rate.description,rate.price,service.qty);
-      const extra=rates.find(r=>r.id===base+1);
+      const extra=rates.find(r=>r.name===role && r.description==='Extra hour(s)');
       if (minutes>240 && extra) add(extra.name,extra.description,extra.price,service.qty*(minutes/60-4));
     }
   }
@@ -107,7 +126,7 @@ export function ExpressQueue() {
         <label>Request status<select disabled={busy} value={row.status} onChange={e=>load(row.id,e.target.value)}>
           {['Pending','In review','Quote sent','Declined','Closed'].map(s=><option key={s}>{s}</option>)}
         </select></label>
-        <p>{row.elegance?'Elegance staffing rates for whole hours from four hours. ':''}Review all prices before sending. Unpriced services start at $0.</p>
+        <p>{row.elegance?'Elegance staffing rates for whole hours from four hours. ':'Standard event staffing rates for whole hours from four hours. '}Review all prices before sending. Unpriced services start at $0.</p>
         <button type="button" onClick={()=>draft(row)}>Draft quote</button>
       </article>;
     })}

@@ -1,5 +1,18 @@
 import { createHash, randomBytes } from 'node:crypto';
 
+// Shared by link eligibility, profile rendering and submission. The client alias is c.
+export const completedStaffing = `lower(trim(q.client_email))=lower(trim(c.email))
+  AND lower(trim(q.client_name))=lower(trim(c.full_name)) AND lower(trim(q.status))='paid'
+  AND q.event_date::date <= (now() AT TIME ZONE 'America/New_York')::date
+  AND EXISTS(SELECT 1 FROM gigs g JOIN gigattendance a ON a.gig_id=g.id
+    WHERE g.date::date=q.event_date::date AND lower(trim(g.client))=lower(trim(c.full_name))
+    AND a.check_out_time>a.check_in_time)`;
+export const returningClient = `(EXISTS(SELECT 1 FROM appointments a WHERE a.client_id=c.id
+  AND a.date::date < (now() AT TIME ZONE 'America/New_York')::date
+  AND (lower(trim(a.status)) IN ('confirmed','completed','finalized')
+    OR (lower(trim(a.status))='pending' AND a.paid IS TRUE)))
+  OR EXISTS(SELECT 1 FROM quotes q WHERE ${completedStaffing}))`;
+
 const digest = value => createHash('sha256').update(value).digest('hex');
 
 export function createClientBookingAccess(pool, { baseUrl }) {
@@ -46,7 +59,8 @@ export function createClientBookingAccess(pool, { baseUrl }) {
     if (!await useAllowance('all', 120) || !await useAllowance(`email:${digest(email)}`, 3)) return null;
     const { rows } = await pool.query(`SELECT c.id,trim(c.email) AS email FROM clients c
       WHERE lower(trim(c.email))=$1 AND (EXISTS(SELECT 1 FROM appointments a WHERE a.client_id=c.id)
-      OR EXISTS(SELECT 1 FROM express_profiles p WHERE p.client_id=c.id AND p.enabled AND p.email=$1))
+      OR EXISTS(SELECT 1 FROM express_profiles p WHERE p.client_id=c.id AND p.enabled AND p.email=$1)
+      OR EXISTS(SELECT 1 FROM quotes q WHERE ${completedStaffing}))
       ORDER BY c.id LIMIT 2`, [email]);
     if (rows.length !== 1) return null;
     const link = await issue(rows[0].id, email, 30, true);

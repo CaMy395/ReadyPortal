@@ -31,14 +31,19 @@ test('opt-in, private access, booking, review and revocation',{skip:!process.env
   try {
     await pool.query(`CREATE TABLE clients(id int,email text,full_name text,phone text);
       INSERT INTO clients VALUES (1,'venue@example.org','Test Client','5555555555'),(2,'other@example.org','Other','123');
-      CREATE TABLE appointments(client_id int);
+      CREATE TABLE appointments(client_id int,date date,status text,paid boolean);
       CREATE TABLE quotes(id int,client_email text,client_name text,event_date date,event_time text,items jsonb,status text);
       INSERT INTO quotes VALUES(1,'venue@example.org','Test Client','2025-01-01','1:00pm','[{"name":"Server","quantity":2}]','Paid');
       CREATE TABLE gigs(id int,client text,date date);
       INSERT INTO gigs VALUES(1,'Test Client','2025-01-01');
       CREATE TABLE gigattendance(gig_id int,check_in_time timestamp,check_out_time timestamp);
       INSERT INTO gigattendance VALUES(1,now()-interval '1 hour',now());`);
-    assert.equal(await access.request(email),null);
+    const standardToken=(await access.request(email)).link.split('#token=')[1];
+    const standard=await desk.profile(await access.resolve(standardToken));
+    assert.equal(standard.standard,true);
+    assert.equal(standard.address,'');
+    assert.equal(standard.previous.length,1);
+    assert.equal(await access.request('other@example.org'),null);
     assert.equal((await api(profile,'PUT',client,'no')).status,403);
     assert.equal((await api(profile,'PUT',client)).status,200);
     assert.equal(invitations.length,0);
@@ -59,6 +64,24 @@ test('opt-in, private access, booking, review and revocation',{skip:!process.env
     assert.equal((await pool.query('SELECT * FROM appointments')).rowCount,0);
     await api(profile,'PUT',{...client,enabled:false});
     assert.equal(await desk.profile(link),null);
+    assert.equal((await api(profile)).status,200);
+    assert.equal((await api(profile,'DELETE',{email})).status,200);
+    assert.equal((await desk.profile(link)).standard,true);
+    await pool.query("INSERT INTO appointments VALUES(2,current_date-2,'cancelled',true),(2,current_date-1,'pending',false),(2,current_date+2,'confirmed',true)");
+    const other=(await access.request('other@example.org')).link.split('#token=')[1];
+    const otherLink=await access.resolve(other);
+    assert.equal(await desk.profile(otherLink),null);
+    assert.equal((await submit(other)).status,409);
+    await pool.query("UPDATE appointments SET paid=true WHERE status='pending'");
+    assert.equal((await desk.profile(otherLink)).standard,true);
+    assert.equal((await api('client-bookings/express','POST',{details,token:other,elegance:true,business:'Fake'},'no')).status,201);
+    const record=(await pool.query("SELECT * FROM express_requests WHERE client_id=2")).rows[0];
+    assert.equal(record.elegance,false);
+    assert.equal(record.business,'Other');
+    await pool.query("UPDATE appointments SET status='confirmed',paid=false WHERE status='pending'");
+    assert.equal((await desk.profile(otherLink)).standard,true);
+    await pool.query("UPDATE appointments SET status='cancelled'");
+    assert.equal(await desk.profile(otherLink),null);
     assert.notEqual((await submit(token)).status,201);
   } finally { server.close(); await pool.end(); }
 });

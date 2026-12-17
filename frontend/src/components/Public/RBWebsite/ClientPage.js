@@ -150,7 +150,7 @@ export default function ClientPage({ preferencesOnly = false }) {
           {!client && !preferencesOnly ? (
             <form className="client-pref-section" onSubmit={requestLink}>
               <h1 className="client-pref-section-title">Find your bookings</h1>
-              <p>Enter your booking email for a private link. Express Booking is available for invited clients.</p>
+              <p>Enter your booking email for a private link. Returning clients can request another event with Express Booking.</p>
               <label htmlFor="booking-email">Booking email</label>
               <input id="booking-email" type="email" autoComplete="email" maxLength={254} required
                 value={linkEmail} onChange={event => setLinkEmail(event.target.value)} />
