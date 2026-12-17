@@ -4,6 +4,7 @@ import marketingRouter from './routes/marketing.js';
 import { requiresVenueConfirmation, ELEGANCE_LOCATION, normalizeBookingType } from './services/bookingVenue.js';
 import { sendQueuedFeedbackRequests } from './services/feedbackResends.js';
 // backend/app.js
+import { createSubscribers } from './services/subscribers.js';
 import express from 'express';
 import OpenAI from 'openai';
 import cors from 'cors';
@@ -4491,11 +4492,7 @@ const BASE_URL =
 
 const appointmentTexts = createAppointmentTexts(pool, {
   baseUrl: process.env.APPOINTMENT_PREFERENCES_URL || 'https://ready-bartending-gigs-portal.onrender.com',
-  enableEmailOffers: async (db, clientId, email) => {
-    await ensureCampaignConsent();
-    await db.query(`UPDATE clients SET email_campaign_opt_in=TRUE,email_opt_in_at=NOW()
-      WHERE id=$1 AND LOWER(TRIM(email))=$2`, [clientId, email]);
-  },
+  enableEmailOffers: (...args) => subscribers.booking(...args),
 });
 
 const clientBookingAccess = createClientBookingAccess(pool, {
@@ -12092,13 +12089,9 @@ app.post('/api/intake-form', async (req, res) => {
       );
     }
 
-    if (emailCampaignOptIn === true || smsCampaignOptIn === true) {
-      await db.query(
-        `UPDATE clients SET email_campaign_opt_in = email_campaign_opt_in OR $2,
-         sms_campaign_opt_in = CASE WHEN $3 THEN $4 ELSE sms_campaign_opt_in END
-         WHERE LOWER(email) = $1`,
-        [cleanEmail, emailCampaignOptIn === true, smsCampaignOptIn === true, normalizePhone(cleanPhone)]
-      );
+    if (smsCampaignOptIn === true) {
+      await db.query('UPDATE clients SET sms_campaign_opt_in=$2 WHERE LOWER(email)=$1',
+        [cleanEmail, normalizePhone(cleanPhone)]);
     }
 
     // ✅ Insert Intake Form Data
@@ -12161,6 +12154,9 @@ app.post('/api/intake-form', async (req, res) => {
 
     await db.query("COMMIT");
 
+    if (emailCampaignOptIn === true) {
+      subscribers.request(cleanEmail, 'Inquiry form').catch(error => console.error('Inquiry email confirmation:',error.code || error.name));
+    }
     // ✅ Send email (non-blocking)
     Promise.resolve()
       .then(() =>
@@ -13854,11 +13850,12 @@ app.patch("/client/preferences", async (req, res) => {
         return res.status(400).json({ error: "An email address is required to subscribe." });
       }
       await ensureCampaignConsent();
-      await pool.query(
-        "UPDATE clients SET email_campaign_opt_in = $1 WHERE id = $2",
-        [email_campaign_opt_in, link.client_id]
-      );
-      return res.json({ success: true, email_campaign_opt_in });
+      if (email_campaign_opt_in) {
+        await subscribers.request(link.email, 'Communication preferences');
+        return res.json({success:true,pending:true,email_campaign_opt_in:false});
+      }
+      if (link.email?.trim()) await subscribers.stop(link.email);
+      return res.json({success:true,email_campaign_opt_in:false});
     }
 
     const phone = normalizePhone(link.phone);
@@ -14024,6 +14021,16 @@ function ensureCampaignConsent() {
   return campaignConsentSchema;
 }
 
+const subscribers = createSubscribers(pool,{
+  consent: ensureCampaignConsent, unsubscribeUrl,
+  notify: () => gigPush.send({}, {kind:'email_subscribers',payload:{
+    title:'New Ready Bartending subscriber',body:'Someone confirmed their email subscription.',
+    tag:'ready-subscriber-'+Date.now(),url:'/admin/email-campaign',
+  }}),
+});
+subscribers.mount(app);
+cron.schedule('* * * * *', () => subscribers.tick().catch(error => console.error('Subscriber queue:',error.code || error.name)));
+
 const marketingSignupAttempts = new Map();
 app.post("/api/email-marketing-signup", async (req, res) => {
   res.set("Cache-Control", "no-store");
@@ -14033,6 +14040,7 @@ app.post("/api/email-marketing-signup", async (req, res) => {
     return res.status(400).json({ error: "Enter your email and check the box to sign up." });
   }
 
+  if (req.body.website) return res.json({ok:true});
   const now = Date.now();
   if (marketingSignupAttempts.size >= 1000) {
     for (const [address, attempt] of marketingSignupAttempts) {
@@ -14050,30 +14058,7 @@ app.post("/api/email-marketing-signup", async (req, res) => {
 
   try {
     await ensureCampaignConsent();
-    const { rows: joined } = await pool.query(
-      `WITH existing AS (
-         UPDATE clients SET email_campaign_opt_in = true, email_opt_in_at = NOW()
-         WHERE LOWER(TRIM(email)) = $1 AND email_campaign_opt_in IS NOT TRUE
-           AND NOT EXISTS (SELECT 1 FROM clients current_opt_in
-             WHERE LOWER(TRIM(current_opt_in.email)) = $1 AND current_opt_in.email_campaign_opt_in IS TRUE)
-         RETURNING id
-       ), inserted AS (
-         INSERT INTO clients (full_name, email, phone, email_campaign_opt_in, email_opt_in_at)
-         SELECT '', $1, 'N/A', true, NOW()
-         WHERE NOT EXISTS (SELECT 1 FROM clients WHERE LOWER(TRIM(email)) = $1)
-         ON CONFLICT (email) DO NOTHING
-         RETURNING id
-       ) SELECT id FROM existing UNION ALL SELECT id FROM inserted LIMIT 1`,
-      [email]
-    );
-    if (joined.length) {
-      gigPush.send({}, { kind: 'email_subscribers', payload: {
-        title: 'New Ready Bartending subscriber',
-        body: 'Someone joined your email list.',
-        tag: `ready-subscriber-${joined[0].id}-${now}`,
-        url: '/admin/email-campaign',
-      } }).catch(error => console.error('Subscriber push failed:', error.code || error.name));
-    }
+    await subscribers.request(email, req.body.source === 'popup' ? 'Website popup' : 'Signup page');
     res.json({ ok: true });
   } catch (error) {
     console.error("Email marketing signup:", error.code || error.name);
@@ -14082,10 +14067,10 @@ app.post("/api/email-marketing-signup", async (req, res) => {
 });
 
 async function campaignAudience(channel) {
-  await ensureCampaignConsent();
+  await subscribers.ready();
   const email = channel === "email";
   const query = email
-    ? "SELECT id, full_name, email FROM clients WHERE email_campaign_opt_in IS TRUE AND email IS NOT NULL ORDER BY id"
+    ? "SELECT id, full_name, email FROM clients WHERE email_campaign_opt_in IS TRUE AND lower(trim(email)) IN (SELECT email FROM marketing_subscribers WHERE status IN ('Verified','Legacy')) ORDER BY id"
     : "SELECT id, full_name, phone, sms_campaign_opt_in FROM clients WHERE sms_opt_in IS TRUE AND sms_campaign_opt_in IS NOT NULL ORDER BY id";
   const { rows } = await pool.query(query);
   const recipients = new Map();
@@ -14105,10 +14090,10 @@ app.get("/admin/email-campaign-audience", async (req, res) => {
     const [email, sms, { rows: [recent] }] = await Promise.all([
       campaignAudience("email"),
       campaignAudience("sms"),
-      ensureCampaignConsent().then(() => pool.query(
+      subscribers.ready().then(() => pool.query(
         `WITH recent_opt_ins AS (
            SELECT LOWER(TRIM(email)) AS email, MAX(email_opt_in_at) AS opted_in_at
-           FROM clients WHERE email_campaign_opt_in IS TRUE
+           FROM clients WHERE email_campaign_opt_in IS TRUE AND lower(trim(email)) IN (SELECT email FROM marketing_subscribers WHERE status IN ('Verified','Legacy'))
              AND email_opt_in_at >= NOW() - INTERVAL '7 days' AND email IS NOT NULL
              AND TRIM(email) ~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$'
            GROUP BY LOWER(TRIM(email))
@@ -14172,7 +14157,7 @@ app.post("/api/campaign-unsubscribe", async (req, res) => {
   if (!email) return res.status(400).send("Invalid unsubscribe link.");
   try {
     await ensureCampaignConsent();
-    await pool.query("UPDATE clients SET email_campaign_opt_in = false WHERE LOWER(TRIM(email)) = $1", [email]);
+    await subscribers.stop(email);
     res.send("You have unsubscribed from Ready Bartending marketing emails.");
   } catch (error) {
     console.error("Campaign unsubscribe:", error);

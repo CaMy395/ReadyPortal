@@ -70,9 +70,9 @@ test("requires explicit email consent and remembers a completed signup", async (
   fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "client@example.com" } });
   fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.click(submit);
-  await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/signed up/));
+  await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/Check your inbox/));
   expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining("/api/email-marketing-signup"), expect.objectContaining({
-    method: "POST", body: JSON.stringify({ email: "client@example.com", emailMarketingOptIn: true }),
+    method: "POST", body: JSON.stringify({ email: "client@example.com", emailMarketingOptIn: true, source: "popup", website: "" }),
   }));
   opened.unmount();
   render(<MonthlySpecialSignup />);

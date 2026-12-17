@@ -2,6 +2,7 @@ import { API_BASE_URL } from "../../apiConfig";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import axios from "axios";
 import "./AdminEmailCampaign.css";
+import Subscribers from "./Subscribers";
 import CampaignDrafts from "./CampaignDrafts";
 
 const API = API_BASE_URL;
@@ -280,10 +281,11 @@ export default function AdminEmailCampaign() {
           )}
           {audienceError && <p className="campaign-error" role="alert">{audienceError}</p>}
           {audienceCount === 0 && <p className="campaign-hint">No clients are eligible for {isEmail ? "email" : "SMS"} yet.</p>}
-          <p className="campaign-hint">Clients can sign up on the inquiry form or in their communication preferences.</p>
+          <p className="campaign-hint">New email subscribers must confirm by email. Pending signups are excluded from campaigns.</p>
         </aside>
       </div>
 
+      {Array.isArray(audience?.recentEmailSignups) && <Subscribers onChange={loadAudience} />}
       <section className="campaign-panel">
         <div className="campaign-section-header">
           <h2>Scheduled emails</h2>

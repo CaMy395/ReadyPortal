@@ -83,7 +83,7 @@ export function createAppointmentTexts(pool, { baseUrl, enableEmailOffers, fetch
           AND created_at > NOW() - INTERVAL '7 days' RETURNING *`, [token]);
       const row = rows[0];
       if (!row) return false;
-      if (row.offers_email) await enableEmailOffers(db, row.client_id, row.offers_email);
+      if (row.offers_email) await enableEmailOffers(db, row.client_id, row.offers_email, row.created_at);
       if (row.starts_at && row.starts_at > new Date()) await enqueue(db, row, 'confirmed');
       return true;
     });

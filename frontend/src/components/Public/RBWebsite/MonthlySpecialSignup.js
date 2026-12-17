@@ -41,17 +41,18 @@ function MarketingSignupForm({ onDone }) {
   async function subscribe(event) {
     event.preventDefault();
     if (!permission || busy || subscribed) return;
+    const website = event.currentTarget.elements.website.value;
     setBusy(true);
     setMessage("");
     try {
       const response = await fetch(`${API_BASE_URL}/api/email-marketing-signup`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), emailMarketingOptIn: true }),
+        body: JSON.stringify({ email: email.trim(), emailMarketingOptIn: true, source: onDone ? "popup" : "page", website }),
       });
       const data = await response.json();
       if (!response.ok || !data.ok) throw new Error(data.error || "Could not save your signup.");
-      remember(signupKey);
+      remember(visitKey, true);
       setSubscribed(true);
     } catch (error) {
       setMessage(error.message || "Could not save your signup. Try again.");
@@ -63,11 +64,12 @@ function MarketingSignupForm({ onDone }) {
   return (
     subscribed ? (
       <>
-        <p role="status">You’re signed up for Ready Bartending emails.</p>
+        <p role="status">Check your inbox if you’re new to the list. Confirm your signup within 24 hours. Already subscribed? You’re all set.</p>
         {onDone && <button type="button" className="monthly-special-submit" onClick={onDone}>Done</button>}
       </>
     ) : (
       <form onSubmit={subscribe}>
+        <input name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" style={{position:"absolute",left:"-10000px"}} />
         <label className="monthly-special-email">Email address
           <input type="email" autoComplete="email" maxLength={254} required value={email}
             onChange={(event) => setEmail(event.target.value)} />

@@ -820,7 +820,7 @@ const IntakeForm = () => {
         <label style={{ marginTop: 12, display: 'block' }}>
           <input type="checkbox" name="emailCampaignOptIn" checked={formData.emailCampaignOptIn}
             onChange={(e) => setFormData((prev) => ({ ...prev, emailCampaignOptIn: e.target.checked }))} />
-          &nbsp;Email me Ready Bartending news and special offers.
+          &nbsp;Email me Ready Bartending news and special offers. New subscribers must confirm by email within 24 hours.
         </label>
 
         <label style={{ marginTop: 12, display: 'block' }}>

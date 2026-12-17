@@ -112,7 +112,7 @@ export default function ClientPage({ preferencesOnly = false }) {
         [preference]: optedIn,
         ...(preference === "sms_opt_in" && { sms_campaign_opt_in: optedIn }),
       }));
-      setStatus("✅ Communication preference updated.");
+      setStatus(res.data.pending ? "Check your email to confirm your subscription within 24 hours." : "✅ Communication preference updated.");
     } catch (error) {
       setStatus(error.response?.data?.error || "Could not save your preference. Try again.");
     } finally {
