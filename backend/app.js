@@ -43,6 +43,7 @@ import { ensureAccountingSchema } from './services/accountingSchema.js';
 import campaignDraftRouter from "./routes/campaignDrafts.js";
 import { readyRoutines } from './services/readyRoutines.js';
 import adminAccessRouter from './routes/adminAccess.js';
+import staffRequestsRouter from './routes/staffRequests.js';
 import bankingMfaRouter from './routes/bankingMfa.js';
 import visitorPushRouter from './routes/visitorPush.js';
 import { createVisitorPush } from './services/visitorPush.js';
@@ -159,6 +160,7 @@ app.use(express.json({
 
 app.use(accessBoundary(pool, internalAuthSecret));
 app.use('/api/access', adminAccessRouter(pool, internalAuthSecret));
+app.use('/api/staff-requests', staffRequestsRouter(pool, internalAuthSecret));
 app.use('/api/admin/marketing', marketingRouter(pool));
 const instagramConnection = createInstagramConnection(pool);
 const contentStudio = createContentStudio(pool, { connectionProvider: () => instagramConnection.credentials() });
