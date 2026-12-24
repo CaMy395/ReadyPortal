@@ -112,6 +112,7 @@ import UserProfilePage from "./components/User/UserProfile";
 import UserAttendance from "./components/User/UserAttendance";
 import CocktailsIngredient from "./components/User/Cocktails_Ingredients";
 import UserDashboard from "./components/User/UserDashboard";
+import { StaffRequests, AdminStaffRequests, StaffRequestsNav } from "./components/StaffRequests";
 
 import WebSocketProvider from "./WebSocketProvider";
 import StaffW9Gate from "./StaffW9Gate";
@@ -363,6 +364,8 @@ const AppContent = ({ userRole, handleLogout, onLogin }) => {
                     )}
                   </li>
 
+                  {adminAccess?.fullAdmin && <li><StaffRequestsNav /></li>}
+
                   {/* Tasks & Forms */}
                   <li className="dropdown">
                     <button type="button" className="nav-dropdown-trigger" aria-expanded={openDropdown === "tasks"} onClick={() => toggleDropdown("tasks")}>Tasks & Forms</button>
@@ -418,6 +421,7 @@ const AppContent = ({ userRole, handleLogout, onLogin }) => {
                       <ul className="dropdown-content">
                         <li><Link to="/user/dashboard">Dashboard</Link></li>
                         <li><Link to="/user/my-profile">My Profile</Link></li>
+                        <li><Link to="/user/staff-requests">My Requests</Link></li>
                       </ul>
                     )}
                   </li>
@@ -559,7 +563,10 @@ const AppContent = ({ userRole, handleLogout, onLogin }) => {
         <Route path="/admin/users/:userId" element={canOpen('/admin/users/:userId') ? <AdminUserProfilePage /> : (userRole ? <p role="status" style={{padding: 24}}>{accessLoaded ? "Your role does not include access to this page." : "Loading your access…"}</p> : <Navigate to="/login" />)} />
         <Route path="/admin/feedback" element={canOpen('/admin/feedback') ? <AdminFeedbackPage /> : (userRole ? <p role="status" style={{padding: 24}}>{accessLoaded ? "Your role does not include access to this page." : "Loading your access…"}</p> : <Navigate to="/login" />)}/>
 
+        <Route path="/admin/staff-requests" element={adminAccess?.fullAdmin && displayRole === "admin" ? <AdminStaffRequests /> : userRole ? <p role="status" style={{padding:24}}>{accessLoaded ? "Full administrator access is required." : "Loading your access…"}</p> : <Navigate to="/login" />} />
+
         {/* User */}
+        <Route path="/user/staff-requests" element={displayRole === "user" && adminAccess && !adminAccess.fullAdmin && ["user","admin"].includes(adminAccess.accountRole) ? <StaffRequests /> : userRole ? <p role="status" style={{padding:24}}>{adminAccess?.fullAdmin && previewRole ? "Staff requests are read-only in preview. Sign in as staff to submit a request." : accessLoaded ? "Staff access is required." : "Loading your access…"}</p> : <Navigate to="/login" />} />
         <Route path="/user/dashboard" element={displayRole === "user" ? <UserDashboard /> : <Navigate to="/login" />} />
         <Route path="/user/your-gigs" element={displayRole === "user" ? <YourGigs /> : <Navigate to="/login" />} />
         <Route path="/user/my-profile" element={displayRole === "user" ? <UserProfilePage /> : <Navigate to="/login" />} />

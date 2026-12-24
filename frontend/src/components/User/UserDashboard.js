@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Wallet, Route, Star, FolderOpen, Martini, BookOpen, Mail, CalendarDays } from "lucide-react";
+import { Wallet, Route, Star, FolderOpen, Martini, BookOpen, Mail, CalendarDays, ClipboardList } from "lucide-react";
 import TermsModal from "../Homepage/TermsModal";
 import "./UserDashboard.css";
 import { Link } from "react-router-dom";
@@ -144,6 +144,9 @@ const UserDashboard = () => {
         <div className="card">
           <h3><FolderOpen aria-hidden="true" /> Staff Resources</h3>
           <div className="resource-list-items">
+            <div className="resource-item">
+              <Link to="/user/staff-requests"><ClipboardList aria-hidden="true" /> Submit / Track Requests</Link>
+            </div>
             <div className="resource-item">
               <Link to="/gigs/cocktails-ingredients"><Martini aria-hidden="true" /> Cocktail Ingredients</Link>
             </div>
