@@ -44,6 +44,7 @@ import campaignDraftRouter from "./routes/campaignDrafts.js";
 import { readyRoutines } from './services/readyRoutines.js';
 import adminAccessRouter from './routes/adminAccess.js';
 import staffRequestsRouter from './routes/staffRequests.js';
+import { quoteAmountPaidSQL, ledgerQuoteState, normalizeLedgerQuote } from './services/quotePaymentSummary.js';
 import bankingMfaRouter from './routes/bankingMfa.js';
 import visitorPushRouter from './routes/visitorPush.js';
 import { createVisitorPush } from './services/visitorPush.js';
@@ -7986,16 +7987,10 @@ app.get('/api/quotes', async (req, res) => {
           '[]'
         ) AS payments,
 
-        CASE WHEN q.paid_in_full = TRUE
-          THEN GREATEST(COALESCE(q.total_amount, 0), COALESCE(SUM(qp.amount), 0))
-          WHEN COUNT(qp.id) = 0 THEN GREATEST(COALESCE(q.deposit_amount, 0), 0)
-          ELSE COALESCE(SUM(qp.amount), 0) END AS amount_paid,
+        ${quoteAmountPaidSQL} AS amount_paid,
 
         GREATEST(
-          COALESCE(q.total_amount, 0) - (CASE WHEN q.paid_in_full = TRUE
-          THEN GREATEST(COALESCE(q.total_amount, 0), COALESCE(SUM(qp.amount), 0))
-          WHEN COUNT(qp.id) = 0 THEN GREATEST(COALESCE(q.deposit_amount, 0), 0)
-          ELSE COALESCE(SUM(qp.amount), 0) END),
+          COALESCE(q.total_amount, 0) - (${quoteAmountPaidSQL}),
           0
         ) AS balance_due
 
@@ -8007,7 +8002,7 @@ app.get('/api/quotes', async (req, res) => {
       ORDER BY q.date DESC
     `);
 
-    res.json(result.rows);
+    res.json(result.rows.map(normalizeLedgerQuote));
   } catch (error) {
     console.error('Error fetching quotes:', error);
     res.status(500).json({ error: 'Internal Server Error' });
@@ -8033,16 +8028,10 @@ app.get('/api/quotes/:id', async (req, res) => {
           '[]'
         ) AS payments,
 
-        CASE WHEN q.paid_in_full = TRUE
-          THEN GREATEST(COALESCE(q.total_amount, 0), COALESCE(SUM(qp.amount), 0))
-          WHEN COUNT(qp.id) = 0 THEN GREATEST(COALESCE(q.deposit_amount, 0), 0)
-          ELSE COALESCE(SUM(qp.amount), 0) END AS amount_paid,
+        ${quoteAmountPaidSQL} AS amount_paid,
 
         GREATEST(
-          COALESCE(q.total_amount, 0) - (CASE WHEN q.paid_in_full = TRUE
-          THEN GREATEST(COALESCE(q.total_amount, 0), COALESCE(SUM(qp.amount), 0))
-          WHEN COUNT(qp.id) = 0 THEN GREATEST(COALESCE(q.deposit_amount, 0), 0)
-          ELSE COALESCE(SUM(qp.amount), 0) END),
+          COALESCE(q.total_amount, 0) - (${quoteAmountPaidSQL}),
           0
         ) AS balance_due
 
@@ -8059,7 +8048,7 @@ app.get('/api/quotes/:id', async (req, res) => {
       return res.status(404).json({ error: 'Quote not found' });
     }
 
-    const quote = result.rows[0];
+    const quote = normalizeLedgerQuote(result.rows[0]);
 
     if (typeof quote.items === 'string') {
       quote.items = JSON.parse(quote.items);
@@ -8584,7 +8573,19 @@ app.patch('/api/quotes/:id', async (req, res) => {
     }
 
     const before = beforeRes.rows[0];
-    const payload = req.body || {};
+    const payload = { ...(req.body || {}) };
+    // The edit form can carry an outdated paid flag after adding a service.
+    // Reconcile with existing payment rows, without recording new income.
+    const ledger = await client.query(
+      'SELECT COUNT(*)::int AS payment_count, COALESCE(SUM(amount), 0) AS amount_paid FROM quote_payments WHERE quote_id = $1',
+      [id]
+    );
+    const hasLedger = Number(ledger.rows[0]?.payment_count || 0) > 0;
+    if (hasLedger) {
+      const state = ledgerQuoteState(payload.total_amount ?? before.total_amount, ledger.rows[0].amount_paid, payload.status);
+      payload.paid_in_full = state.paid_in_full;
+      if (state.status !== undefined) payload.status = state.status;
+    }
 
     // 2) Build dynamic UPDATE for quotes
     const setParts = [];
@@ -8628,7 +8629,7 @@ app.patch('/api/quotes/:id', async (req, res) => {
     const paidWasFalse = !before.paid_in_full;
     const paidNowTrue = updated.paid_in_full === true;
 
-    if (paidWasFalse && paidNowTrue) {
+    if (!hasLedger && paidWasFalse && paidNowTrue) {
       const quoteId = updated.id;
       const quoteNumber = updated.quote_number || before.quote_number || String(quoteId);
       const clientName = updated.client_name || before.client_name || 'Unknown Client';
