@@ -5,9 +5,11 @@ export const normalizeQuotePayment = (row) => {
   const total = Number(row.total_amount || 0);
   const pendingApproval = isPendingQuote(row);
   const cancelled = isCancelledQuote(row.status);
+  const hasLedger = Array.isArray(row.payments) && row.payments.length > 0;
+  const recordedPaid = hasLedger ? row.payments.reduce((sum, payment) => sum + (Number(payment.amount) || 0), 0) : null;
   return {
     ...row,
-    amount_paid: row.paid_in_full === true
+    amount_paid: hasLedger ? recordedPaid : row.paid_in_full === true
       ? Math.max(total, Number(row.amount_paid || 0))
       : Number(row.amount_paid || 0) || (Array.isArray(row.payments) && row.payments.length ? 0 : Number(row.deposit_amount || 0)),
     status: cancelled ? 'Cancelled' : row.status,
