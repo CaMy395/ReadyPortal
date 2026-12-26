@@ -1,6 +1,7 @@
 import { API_BASE_URL } from '../../apiConfig';
 import ProfilePasswordForm from '../ProfilePasswordForm';
 import ProfileTabs from '../ProfileTabs';
+import StaffTipSettings from '../StaffTipSettings';
 import '../ProfileWorkspace.css';
 import React, { useEffect, useMemo, useState, useCallback } from "react";
 import Cropper from "react-easy-crop";
@@ -356,6 +357,7 @@ const UserProfilePage = () => {
         </p>
       </div>
 
+      {["user","admin","manager"].includes(form.role) && <StaffTipSettings />}
       <ProfilePasswordForm userId={userId} />
       </ProfileTabs>
 

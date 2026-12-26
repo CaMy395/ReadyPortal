@@ -1,6 +1,7 @@
 import { API_BASE_URL } from '../../apiConfig';
 import ProfilePasswordForm from '../ProfilePasswordForm';
 import ProfileTabs from '../ProfileTabs';
+import StaffTipSettings from '../StaffTipSettings';
 import '../ProfileWorkspace.css';
 // AdminProfilePage.js (FULL — paste as-is)
 import React, { useEffect, useMemo, useState, useCallback } from "react";
@@ -389,6 +390,7 @@ const AdminUserProfilePage = () => {
         </div>
       </div>
 
+      {isOwnProfile && ["user","admin","manager"].includes(form.role) && <StaffTipSettings />}
       {isOwnProfile && <ProfilePasswordForm userId={userId} />}
       </ProfileTabs>
 
