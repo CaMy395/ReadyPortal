@@ -6,7 +6,7 @@ const PrivacyPolicy = () => {
   return (
     <div className="privacy-policy-container">
       <h1 className="privacy-title">Website Privacy Policy</h1>
-      <p className="last-modified"><strong>Last modified:</strong> October 6, 2026</p>
+      <p className="last-modified"><strong>Last modified:</strong> December 26, 2026</p>
 
       <h2>Introduction</h2>
       <p>Ready Bartending ("Company" or "We") respect your privacy and are committed to protecting it through our compliance with this policy.</p>
@@ -75,6 +75,11 @@ const PrivacyPolicy = () => {
         <li>Comply with legal obligations.</li>
         <li>Protect against fraud and security risks.</li>
       </ul>
+
+      <h2 id="marketing-texts">Marketing Text Terms</h2>
+      <p>Ready Bartending sends recurring automated marketing text messages about offers, events, and services only to people who opt in. Signing up is optional and not a condition of a purchase. Message frequency varies. Message and data rates may apply. Confirm your website signup using the link sent to the mobile number you provide.</p>
+      <p>Reply STOP to opt out or HELP for help. You may also contact readybartending@gmail.com for help or to request removal from the marketing text list. We use messaging service providers to deliver texts and honor opt-outs. Mobile opt-in information and consent are not sold or shared with third parties or affiliates for their own marketing or promotional purposes.</p>
+      <p>Your text preferences are separate from your email preferences.</p>
 
       <h2>Your State Privacy Rights</h2>
       <p>Residents of states such as California, Nevada, Colorado, Virginia, and Utah may have additional rights regarding their personal information, including access, deletion, and data portability rights.</p>
