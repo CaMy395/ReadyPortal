@@ -2,9 +2,10 @@ import React, { useEffect, useMemo, useState, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { getReportDate } from "./profitReportDate";
 import LogGigMileage from "./LogGigMileage";
+import StaffTipAdmin from "./StaffTipAdmin";
 import { ArrowUpRight, CalendarClock, CalendarDays, Car, CheckCircle2, ClipboardList, DollarSign, Inbox, QrCode, TrendingDown, TrendingUp } from "lucide-react";
 
-const AdminDashboard = ({ canViewFinance = false }) => {
+const AdminDashboard = ({ canViewFinance = false, fullAdmin = false }) => {
   const apiUrl = process.env.REACT_APP_API_URL || "http://localhost:3001";
 
   const loggedInUser = JSON.parse(localStorage.getItem("loggedInUser"));
@@ -437,6 +438,7 @@ const AdminDashboard = ({ canViewFinance = false }) => {
 
         <aside className="admin-overview-side">
           <article className="admin-panel admin-qr-panel"><div className="admin-panel-heading"><div><span>ENGAGEMENT</span><h2>QR activity</h2></div><QrCode size={22} /></div><div className="admin-qr-columns"><div><h3>Scan sources</h3>{qrStats.length ? qrStats.slice(0, 5).map((row, index) => <div className="admin-stat-row" key={`${row.ref}-${index}`}><span>{row.ref || "Direct"}</span><strong>{row.count}</strong></div>) : <p>No scan data yet.</p>}</div><div><h3>Button clicks</h3>{qrClickStats.length ? qrClickStats.slice(0, 5).map((row, index) => <div className="admin-stat-row stacked" key={`${row.ref}-${row.button_name}-${index}`}><span>{row.ref || "Direct"}<small>{row.button_name}</small></span><strong>{row.count}</strong></div>) : <p>No click data yet.</p>}</div></div></article>
+          {fullAdmin && <StaffTipAdmin />}
         </aside>
       </section>
     </main>

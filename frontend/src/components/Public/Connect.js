@@ -1,5 +1,7 @@
 // RBWebsite/Connect.js
-import React, { useRef, useEffect } from "react";
+import React, { useRef, useEffect, useState } from "react";
+import { API_BASE_URL } from "../../apiConfig";
+import { useLocation } from "react-router-dom";
 
 const links = [
   {
@@ -44,7 +46,7 @@ const links = [
     keyName: "instagram",
   },
     {
-    title: "Feeling Tipsy?",
+    title: "Tip Ready Bartending (company)",
     url: "https://cash.app/$readybartending",
     keyName: "cashapp",
   },
@@ -56,38 +58,40 @@ const links = [
 ];
 
 export default function RBConnectPage() {
-  const apiUrl = process.env.REACT_APP_API_URL || "";
+  const apiUrl = API_BASE_URL;
+  const [tipProfile,setTipProfile] = useState(null);
 
-  const getRefValue = () => {
-    const params = new URLSearchParams(window.location.search);
-    let ref = params.get("ref");
-
-    if (!ref) {
-      ref = window.location.pathname === "/rb/connect" ? "truck" : "direct";
-    }
-
-    return ref;
-  };
-
+  const location=useLocation();
+  const ref=new URLSearchParams(location.search).get("ref") || (location.pathname==="/rb/connect"?"truck":"direct");
   const scanEvent = useRef(null);
   useEffect(() => {
-    scanEvent.current ||= window.crypto?.randomUUID?.();
-    const ref = getRefValue();
+    if (scanEvent.current?.ref!==ref) scanEvent.current={ref,eventId:window.crypto?.randomUUID?.()};
 
     fetch(`${apiUrl}/api/track-connect-scan`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ ref, eventId: scanEvent.current }),
+      body: JSON.stringify({ ref, eventId: scanEvent.current.eventId }),
     }).catch((err) => {
       console.error("Scan tracking failed:", err);
     });
-  }, [apiUrl]);
+  }, [apiUrl,ref]);
+
+  useEffect(()=>{
+    let current=true;
+    setTipProfile(null);
+    // The public lookup is read-only; the original scan event remains separate.
+    if(ref!=="truck"&&ref!=="direct"){
+      fetch(`${apiUrl}/api/staff-tips/public?ref=${encodeURIComponent(ref)}`,{cache:"no-store"})
+        .then(response=>response.ok?response.json():null)
+        .then(data=>{if(current)setTipProfile(data?.tips||null);})
+        .catch(()=>{if(current)setTipProfile(null);});
+    }
+    return()=>{current=false;};
+  },[apiUrl,ref]);
 
   const trackClick = (buttonName) => {
-    const ref = getRefValue();
-
     fetch(`${apiUrl}/api/track-connect-click`, {
       method: "POST",
       headers: {
@@ -117,6 +121,14 @@ export default function RBConnectPage() {
           Bartending Services • Cocktail Classes • Events
         </p>
 
+        {tipProfile?.ref===ref.toLowerCase() && <section style={{...styles.links,border:"1px solid #C59D5F",borderRadius:14,padding:14,marginBottom:18}} aria-label="Tip your bartender">
+          <strong style={{color:"#C59D5F",fontSize:18}}>Tip your bartender · {tipProfile.ref}</strong>
+          {tipProfile.cashApp && <a style={{...styles.link,background:"#C59D5F",color:"#000"}} href={tipProfile.cashApp.url}
+            target="_blank" rel="noopener noreferrer" onClick={()=>trackClick("staff_cashapp_tip")}>Cash App · {tipProfile.cashApp.handle}</a>}
+          {tipProfile.venmo && <a style={{...styles.link,background:"#C59D5F",color:"#000"}} href={tipProfile.venmo.url}
+            target="_blank" rel="noopener noreferrer" onClick={()=>trackClick("staff_venmo_tip")}>Venmo · {tipProfile.venmo.handle}</a>}
+          <small style={{color:"#bbb"}}>Optional tip. Verify the recipient in your payment app before paying.</small>
+        </section>}
         <div style={styles.links}>
           {links.map((link, i) => (
             <a
