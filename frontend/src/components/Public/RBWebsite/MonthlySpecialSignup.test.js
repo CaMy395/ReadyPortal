@@ -19,11 +19,12 @@ afterEach(() => {
   delete HTMLDialogElement.prototype.close;
 });
 
-test("December lounge pages are eligible in Eastern time and inquiry and payment pages stay clear", () => {
+test("Marketing pages are eligible year-round and inquiry and payment pages stay clear", () => {
   const december = new Date("2026-12-03T15:00:00Z");
   expect(showMonthlySpecial("/rb/home", december)).toBe(true);
   expect(showMonthlySpecial("/rb/home", new Date("2027-01-01T04:59:00Z"))).toBe(true);
-  expect(showMonthlySpecial("/rb/home", new Date("2027-01-01T05:00:00Z"))).toBe(false);
+  expect(showMonthlySpecial("/rb/home", new Date("2027-01-01T05:00:00Z"))).toBe(true);
+  expect(showMonthlySpecial("/rb/home/", new Date("2027-06-15T12:00:00Z"))).toBe(true);
   for (const path of ["/rb/client-scheduling", "/rb/payment", "/rb/rental-inquiry", "/intake-form", "/admin/clients"]) {
     expect(showMonthlySpecial(path, december)).toBe(false);
   }
@@ -32,20 +33,20 @@ test("December lounge pages are eligible in Eastern time and inquiry and payment
 test("opens after four seconds and ordinary closing only lasts for the visit", () => {
   const opened = render(<MonthlySpecialSignup />);
   act(() => jest.advanceTimersByTime(3999));
-  expect(screen.queryByText("A Very Ready Christmas")).toBeNull();
+  expect(screen.queryByText("Stay in the mix.")).toBeNull();
   act(() => jest.advanceTimersByTime(1));
-  fireEvent.click(screen.getByRole("button", { name: "Close monthly special" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close email signup" }));
   opened.unmount();
 
   const sameVisit = render(<MonthlySpecialSignup />);
   act(() => jest.advanceTimersByTime(10000));
-  expect(screen.queryByText("A Very Ready Christmas")).toBeNull();
+  expect(screen.queryByText("Stay in the mix.")).toBeNull();
   sameVisit.unmount();
 
   sessionStorage.clear();
   render(<MonthlySpecialSignup />);
   act(() => jest.advanceTimersByTime(4000));
-  expect(screen.queryByText("A Very Ready Christmas")).not.toBeNull();
+  expect(screen.queryByText("Stay in the mix.")).not.toBeNull();
 });
 
 test("the explicit hide button persists across visits without signing up", () => {
@@ -57,7 +58,7 @@ test("the explicit hide button persists across visits without signing up", () =>
   sessionStorage.clear();
   render(<MonthlySpecialSignup />);
   act(() => jest.advanceTimersByTime(10000));
-  expect(screen.queryByText("A Very Ready Christmas")).toBeNull();
+  expect(screen.queryByText("Stay in the mix.")).toBeNull();
   expect(localStorage.getItem("ready:marketing-email-signed-up")).toBeNull();
 });
 
@@ -77,7 +78,7 @@ test("requires explicit email consent and remembers a completed signup", async (
   opened.unmount();
   render(<MonthlySpecialSignup />);
   act(() => jest.advanceTimersByTime(10000));
-  expect(screen.queryByText("A Very Ready Christmas")).toBeNull();
+  expect(screen.queryByText("Stay in the mix.")).toBeNull();
 });
 
 test("the shareable page shows the same consent form immediately after a popup dismissal", () => {
