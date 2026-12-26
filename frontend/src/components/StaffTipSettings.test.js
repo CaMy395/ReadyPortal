@@ -12,20 +12,20 @@ test('staff consent is optional and a submitted tip account awaits approval',asy
   const ref=await screen.findByLabelText('My QR referral name or link');
   fireEvent.change(ref,{target:{value:'sample'}});
   fireEvent.change(screen.getByLabelText('Cash App $Cashtag (optional)'),{target:{value:'$SampleTip'}});
-  const button=screen.getByRole('button',{name:'Submit tip links for review'});
+  const button=screen.getByRole('button',{name:'Connect my QR & tip links'});
   expect(button.disabled).toBe(true);
   const check=screen.getByRole('checkbox');
   expect(check.checked).toBe(false);fireEvent.click(check);fireEvent.click(button);
-  await waitFor(()=>expect(screen.getByText('Status: Awaiting Ready review')).toBeTruthy());
+  await waitFor(()=>expect(screen.getByText('Status: Awaiting QR pairing')).toBeTruthy());
   expect(global.fetch.mock.calls[1][1].body).toBe(JSON.stringify({ref:'sample',cashApp:'$SampleTip',venmo:'',publicConsent:true}));
   expect(global.fetch.mock.calls[1][1].headers.Authorization).toBe('Bearer mock-token');
 });
 test('a staff member can immediately remove public tip links',async()=>{
   global.fetch=jest.fn().mockResolvedValueOnce(response({profile:{status:'approved',ref:'sample',cash_app:'SampleTip',venmo:'',revision:1}}))
-    .mockResolvedValueOnce(response({profile:{status:'disabled',ref:'sample',cash_app:'',venmo:'',revision:2}}));
+    .mockResolvedValueOnce(response({profile:{status:'approved',ref:'sample',cash_app:'',venmo:'',revision:2}}));
   render(<StaffTipSettings/>);
   expect(await screen.findByText('Status: Live')).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Disable personal tips'}));
-  expect(await screen.findByText('Status: Not active')).toBeTruthy();
+  expect(await screen.findByText('Status: QR linked · tips off')).toBeTruthy();
   expect(global.fetch.mock.calls[1][1].method).toBe('DELETE');
 });

@@ -19,7 +19,7 @@ test('validate only staff QR names and public payment handles; reject external U
   });
 });
 
-test('protected routes require the account and owner review; only approved active staff links are public',
+test('protected routes require the account and owner review; only linked active staff links are public',
   {skip:!process.env.READY_TIPS_TEST_PGLITE},async()=>{
     const {PGlite}=await import(process.env.READY_TIPS_TEST_PGLITE);
     const db=new PGlite();
@@ -64,9 +64,10 @@ test('protected routes require the account and owner review; only approved activ
       assert.equal((await call('/public?ref=worker-a')).data.tips,null);
       await db.query('UPDATE users SET is_active=true WHERE id=2');
       const changed=(await call('/mine','PUT',2,{...submission,cashApp:'$NewHandle'})).data.profile;
-      assert.equal(changed.status,'pending');assert.equal((await call('/public?ref=worker-a')).data.tips,null);
-      assert.equal((await call('/admin/2','PATCH',1,{action:'approve',revision:changed.revision})).status,200);
+      assert.equal(changed.status,'approved');assert.equal((await call('/public?ref=worker-a')).data.tips.cashApp.handle,'$NewHandle');
       const stopped=await call('/mine','DELETE',2);
-      assert.equal(stopped.data.profile.status,'disabled');assert.equal(stopped.data.profile.cash_app,'');assert.equal((await call('/public?ref=worker-a')).data.tips,null);
+      assert.equal(stopped.data.profile.status,'approved');assert.equal(stopped.data.profile.cash_app,'');assert.equal((await call('/public?ref=worker-a')).data.tips,null);
+      const again=await call('/mine','PUT',2,submission);assert.equal(again.data.profile.status,'approved');assert.ok((await call('/public?ref=worker-a')).data.tips);
+      const wrong=await call('/mine','PUT',2,{...submission,ref:'another-code'});assert.equal(wrong.data.profile.status,'pending');assert.equal((await call('/public?ref=worker-a')).data.tips,null);
     }finally{server.close();await db.close();}
 });

@@ -128,24 +128,23 @@ export default function staffTipsRouter(pool,secret) {
     const {rows}=await pool.query(`INSERT INTO staff_tip_profiles AS p(user_id,ref,cash_app,venmo,status)
       VALUES($1,$2,$3,$4,'pending')
       ON CONFLICT(user_id) DO UPDATE SET ref=excluded.ref,cash_app=excluded.cash_app,venmo=excluded.venmo,
-      status=CASE WHEN p.status IN ('approved','pending') AND (p.ref,p.cash_app,p.venmo)=(excluded.ref,excluded.cash_app,excluded.venmo)
-        THEN p.status ELSE 'pending' END,
-      approved_by=CASE WHEN p.status='approved' AND (p.ref,p.cash_app,p.venmo)=(excluded.ref,excluded.cash_app,excluded.venmo)
+      status=CASE WHEN p.status='approved' AND p.ref=excluded.ref THEN 'approved' ELSE 'pending' END,
+      approved_by=CASE WHEN p.status='approved' AND p.ref=excluded.ref
         THEN p.approved_by ELSE NULL END,
-      approved_at=CASE WHEN p.status='approved' AND (p.ref,p.cash_app,p.venmo)=(excluded.ref,excluded.cash_app,excluded.venmo)
+      approved_at=CASE WHEN p.status='approved' AND p.ref=excluded.ref
         THEN p.approved_at ELSE NULL END,
       revision=p.revision+1,updated_at=NOW() RETURNING ${fields}`,[req.access.userId,ref,cash,venmo]);
     res.json({profile:rows[0]});
   }));
   router.delete('/mine',staff,safe(async(req,res)=>{
     await ensureSchema(pool);
-    const {rows}=await pool.query(`UPDATE staff_tip_profiles SET status='disabled',cash_app='',venmo='',revision=revision+1,
-      approved_by=NULL,approved_at=NULL,updated_at=NOW() WHERE user_id=$1 RETURNING ${fields}`,[req.access.userId]);
+    const {rows}=await pool.query(`UPDATE staff_tip_profiles SET status=CASE WHEN status='approved' THEN 'approved' ELSE 'disabled' END,cash_app='',venmo='',revision=revision+1,
+      updated_at=NOW() WHERE user_id=$1 RETURNING ${fields}`,[req.access.userId]);
     res.json({profile:rows[0]||null});
   }));
   router.get('/admin',admin,safe(async(_req,res)=>{
     await ensureSchema(pool);
-    const {rows}=await pool.query(`SELECT p.user_id,p.ref,p.cash_app,p.venmo,p.status,p.revision,p.updated_at,p.approved_at,
+    const {rows}=await pool.query(`SELECT p.user_id,p.ref,p.status,p.revision,p.updated_at,p.approved_at, (p.cash_app<>'' OR p.venmo<>'') AS has_tip_links,
       COALESCE(NULLIF(u.name,''),u.username,'Staff member') AS staff_name,u.username,
       (u.is_active IS TRUE AND u.role IN ('user','admin','manager')) AS eligible
       FROM staff_tip_profiles p JOIN users u ON u.id=p.user_id
@@ -158,8 +157,8 @@ export default function staffTipsRouter(pool,secret) {
       !['approve','decline','disable'].includes(action))throw invalid('Invalid review request.');
     await ensureSchema(pool);
     const status=action==='approve'?'approved':action==='decline'?'declined':'disabled';
-    // Revision checks bind the approval to exactly the submitted ref/handles
-    // reviewed by the admin. Staff edits make a stale approval fail closed.
+    // Approval links a specific QR reference to its authenticated staff account.
+    // After pairing, the staff member is responsible for their own payment handles.
     const {rows}=await pool.query(`UPDATE staff_tip_profiles AS p SET status=$3,
       approved_by=CASE WHEN $3='approved' THEN $4::integer ELSE NULL END,
       approved_at=CASE WHEN $3='approved' THEN NOW() ELSE NULL END,
@@ -167,7 +166,7 @@ export default function staffTipsRouter(pool,secret) {
       FROM users u WHERE p.user_id=$1 AND p.revision=$2 AND u.id=p.user_id
       AND (($3='approved' AND p.status='pending' AND u.is_active IS TRUE AND u.role IN ('user','admin','manager'))
         OR ($3='declined' AND p.status='pending') OR ($3='disabled' AND p.status IN ('pending','approved')))
-      RETURNING p.user_id,p.ref,p.cash_app,p.venmo,p.status,p.revision,p.updated_at,p.approved_at`,
+      RETURNING p.user_id,p.ref,p.status,p.revision,p.updated_at,p.approved_at`,
       [id,revision,status,req.access.userId]);
     if(!rows.length)return res.status(409).json({error:'The request changed or the staff account is inactive. Refresh and review again.'});
     res.json({profile:rows[0]});
