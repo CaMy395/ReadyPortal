@@ -32,7 +32,7 @@ export default function NotificationSettings({ role }) {
     finally { setBusy(false); }
   }
   const visibleOptions = role === 'admin' ? [...options,
-    ['email_subscribers', 'New email subscribers', 'Get a push when someone joins your Ready Bartending email list.']] : options;
+    ['email_subscribers', 'New marketing subscribers', 'Get a push when someone confirms a Ready Bartending email or text signup.']] : options;
   return <section className="profile-card" aria-label="Notification settings">
     <h3>Notifications</h3>
     <p>Choose your alerts, then enable push notifications on each device you want to use. Your choices apply across your devices. Gig times use Eastern time.</p>

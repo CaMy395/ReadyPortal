@@ -5,6 +5,7 @@ import { requiresVenueConfirmation, ELEGANCE_LOCATION, normalizeBookingType } fr
 import { sendQueuedFeedbackRequests } from './services/feedbackResends.js';
 // backend/app.js
 import { createSubscribers } from './services/subscribers.js';
+import { createSmsSubscribers } from './services/smsSubscribers.js';
 import express from 'express';
 import OpenAI from 'openai';
 import cors from 'cors';
@@ -14058,6 +14059,15 @@ const subscribers = createSubscribers(pool,{
   }}),
 });
 subscribers.mount(app);
+const smsSubscribers = createSmsSubscribers(pool, {
+  consent: ensureCampaignConsent,
+  notify: () => gigPush.send({}, {kind:'email_subscribers',payload:{
+    title:'New Ready Bartending subscriber',body:'Someone confirmed their marketing text subscription.',
+    tag:'ready-sms-subscriber-'+Date.now(),url:'/admin/email-campaign',
+  }}),
+});
+smsSubscribers.mount(app);
+cron.schedule('15 3 * * *', () => smsSubscribers.cleanup().catch(error => console.error('Text signup cleanup:',error.code || error.name)));
 cron.schedule('* * * * *', () => subscribers.tick().catch(error => console.error('Subscriber queue:',error.code || error.name)));
 
 const marketingSignupAttempts = new Map();
@@ -14116,7 +14126,7 @@ app.get("/admin/email-campaign-audience", async (req, res) => {
   res.set("Cache-Control", "private, no-store");
   try {
     const includeDetails = req.adminAccess?.fullAdmin === true;
-    const [email, sms, { rows: [recent] }] = await Promise.all([
+    const [email, sms, { rows: [recent] }, textSignups] = await Promise.all([
       campaignAudience("email"),
       campaignAudience("sms"),
       subscribers.ready().then(() => pool.query(
@@ -14135,10 +14145,15 @@ app.get("/admin/email-campaign-audience", async (req, res) => {
            ), '[]'::jsonb) END AS signups`,
         [includeDetails]
       )),
+      includeDetails ? smsSubscribers.ready().then(() => pool.query(
+        "SELECT phone, confirmed_at FROM marketing_sms_signups WHERE status='Verified' AND confirmed_at>=NOW()-INTERVAL '7 days' ORDER BY confirmed_at DESC LIMIT 25"
+      )) : Promise.resolve({rows:[]}),
     ]);
+    const optedInPhones = new Set(sms.map(client => client.phone));
     res.json({
       email: email.length,
       sms: sms.length,
+      ...(includeDetails ? { recentTextSignups: textSignups.rows.filter(row => optedInPhones.has(row.phone)) } : {}),
       emailLast7Days: recent.last_7_days,
       ...(includeDetails ? { recentEmailSignups: recent.signups } : {}),
     });

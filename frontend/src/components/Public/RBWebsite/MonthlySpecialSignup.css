@@ -90,3 +90,6 @@
   text-decoration: underline;
   cursor: pointer;
 }
+
+.monthly-special .monthly-special-terms { font-size: .82rem; margin: 2px 0 12px; }
+.monthly-special-terms a { color: #f0d69b; text-decoration: underline; }

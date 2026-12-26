@@ -279,9 +279,19 @@ export default function AdminEmailCampaign() {
               )}
             </section>
           )}
+          {Array.isArray(audience?.recentTextSignups) && (
+            <section className="campaign-recent-signups">
+              <h3>Recent confirmed website text signups</h3>
+              {audience.recentTextSignups.length === 0 ? <p className="campaign-hint">No confirmed website text signups in the past 7 days.</p> : (
+                <ul>{audience.recentTextSignups.map(({ phone, confirmed_at }) => (
+                  <li key={phone}><strong>+{phone}</strong><time className="campaign-hint" dateTime={confirmed_at}>{easternTime.format(new Date(confirmed_at))} ET</time></li>
+                ))}</ul>
+              )}
+            </section>
+          )}
           {audienceError && <p className="campaign-error" role="alert">{audienceError}</p>}
           {audienceCount === 0 && <p className="campaign-hint">No clients are eligible for {isEmail ? "email" : "SMS"} yet.</p>}
-          <p className="campaign-hint">New email subscribers must confirm by email. Pending signups are excluded from campaigns.</p>
+          <p className="campaign-hint">New website subscribers confirm by email or text. Pending signups are excluded from campaigns.</p>
         </aside>
       </div>
 
