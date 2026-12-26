@@ -11,11 +11,8 @@ const landingPages = new Set([
   "/rb/weddings", "/rb/common-cocktails", "/rb/signature-cocktails",
 ]);
 
-export function showMonthlySpecial(pathname, now = new Date()) {
-  const month = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/New_York", month: "numeric", year: "numeric",
-  }).format(now);
-  return month === "12/2026" && landingPages.has(pathname.replace(/\/$/, ""));
+export function showMonthlySpecial(pathname) {
+  return landingPages.has(pathname.replace(/\/$/, ""));
 }
 
 function remembered(key, visitOnly = false) {
@@ -127,12 +124,14 @@ export default function MonthlySpecialSignup() {
       onCancel={(event) => { event.preventDefault(); dismiss(); }}
       onClick={(event) => { if (event.target === event.currentTarget) dismiss(); }}>
       <div className="monthly-special-panel">
-        <button type="button" className="monthly-special-close" aria-label="Close monthly special" onClick={dismiss}>×</button>
-        <img className="monthly-special-flyer" src="/avrc-2026-grand-reveal-flyer.jpg" alt="" />
+        <button type="button" className="monthly-special-close" aria-label="Close email signup" onClick={dismiss}>×</button>
+        <div className="monthly-special-brand">
+          <img src="/RB_Logo_menu.png" alt="Ready Bartending" />
+          <span>THE READY LIST</span>
+        </div>
         <div className="monthly-special-details">
-          <h2 id="monthly-special-title">A Very Ready Christmas</h2>
-          <p>Open a new Advent door each morning at 10 a.m. Eastern through December 31 for festive cocktails, surprises, and special offers.</p>
-          <a className="monthly-special-reel" href="https://www.instagram.com/reel/DgaPFtiRhCt/" onClick={dismiss}>Watch the Grand Reveal</a>
+          <h2 id="monthly-special-title">Stay in the mix.</h2>
+          <p>Be the first to hear about special offers, upcoming events, new experiences, and what’s happening at Ready Bartending.</p>
           <MarketingSignupForm onDone={dismiss} />
           <button type="button" className="monthly-special-hide" onClick={() => {
             remember(hideKey);
