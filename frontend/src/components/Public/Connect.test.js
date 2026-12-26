@@ -31,3 +31,16 @@ test('truck and direct QR keep the old links without attempting a staff match',(
   expect(global.fetch.mock.calls.some(([url])=>url.includes('/staff-tips/public'))).toBe(false);
   expect(global.fetch.mock.calls.some(([url,o])=>url.includes('track-connect-scan')&&JSON.parse(o.body).ref==='truck')).toBe(true);
 });
+
+test('Zelle-only QR offers a copy action, bank instructions and no payment tracking detail', async()=>{
+  const writeText=jest.fn().mockResolvedValue();
+  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText}});
+  mock({ref:'sample',cashApp:null,venmo:null,zelle:{contact:'staff@example.test'}});
+  render(<MemoryRouter initialEntries={['/connect?ref=sample']}><Connect/></MemoryRouter>);
+  expect(await screen.findByText('staff@example.test')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Copy Zelle contact'}));
+  await screen.findByText(/Copied! Open Zelle/);
+  expect(writeText).toHaveBeenCalledWith('staff@example.test');
+  expect(global.fetch.mock.calls.some(([url,opts])=>url.includes('track-connect-click')&&JSON.parse(opts.body).button_name==='staff_zelle_tip'&&!opts.body.includes('staff@example.test'))).toBe(true);
+  delete navigator.clipboard;
+});
