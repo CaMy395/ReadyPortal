@@ -60,6 +60,7 @@ const links = [
 export default function RBConnectPage() {
   const apiUrl = API_BASE_URL;
   const [tipProfile,setTipProfile] = useState(null);
+  const [zelleNotice,setZelleNotice] = useState('');
 
   const location=useLocation();
   const ref=new URLSearchParams(location.search).get("ref") || (location.pathname==="/rb/connect"?"truck":"direct");
@@ -81,6 +82,7 @@ export default function RBConnectPage() {
   useEffect(()=>{
     let current=true;
     setTipProfile(null);
+    setZelleNotice('');
     // The public lookup is read-only; the original scan event remains separate.
     if(ref!=="truck"&&ref!=="direct"){
       fetch(`${apiUrl}/api/staff-tips/public?ref=${encodeURIComponent(ref)}`,{cache:"no-store"})
@@ -107,6 +109,16 @@ export default function RBConnectPage() {
     });
   };
 
+  const copyZelle=async(contact)=>{
+    try{
+      await navigator.clipboard.writeText(contact);
+      setZelleNotice('Copied! Open Zelle in your banking app and paste the contact.');
+      trackClick('staff_zelle_tip');
+    }catch{
+      setZelleNotice('Copy the contact shown above manually, then open Zelle in your banking app.');
+    }
+  };
+
   return (
     <div style={styles.container}>
       <div style={styles.card}>
@@ -127,6 +139,13 @@ export default function RBConnectPage() {
             target="_blank" rel="noopener noreferrer" onClick={()=>trackClick("staff_cashapp_tip")}>Cash App · {tipProfile.cashApp.handle}</a>}
           {tipProfile.venmo && <a style={{...styles.link,background:"#C59D5F",color:"#000"}} href={tipProfile.venmo.url}
             target="_blank" rel="noopener noreferrer" onClick={()=>trackClick("staff_venmo_tip")}>Venmo · {tipProfile.venmo.handle}</a>}
+          {tipProfile.zelle?.contact && <div style={{border:"1px solid #C59D5F",borderRadius:10,padding:12,color:"#fff",overflowWrap:"anywhere"}}>
+            <strong>Zelle</strong>
+            <p style={{margin:"8px 0",userSelect:"all"}}>{tipProfile.zelle.contact}</p>
+            <button type="button" style={{...styles.link,background:"#C59D5F",color:"#000",border:0,width:"100%",cursor:"pointer"}} onClick={()=>copyZelle(tipProfile.zelle.contact)}>Copy Zelle contact</button>
+            <small style={{display:"block",marginTop:8,color:"#bbb"}}>Open Zelle in your banking app and enter this contact to send your tip.</small>
+            {zelleNotice&&<small role="status" style={{display:"block",marginTop:8,color:"#e5bf77"}}>{zelleNotice}</small>}
+          </div>}
           <small style={{color:"#bbb"}}>Optional tip. Verify the recipient in your payment app before paying.</small>
         </section>}
         <div style={styles.links}>
