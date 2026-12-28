@@ -78,3 +78,30 @@ test('an occupied slot cannot proceed to payment',async()=>{
   expect(screen.getByRole('button',{name:'Continue to Payment'})).toBeDisabled();
   expect(axios.post).not.toHaveBeenCalled();
 });
+
+test('Mix N Sip add-ons satisfy the minimum and the correct total follows through to checkout', async () => {
+  const view = start('/mix-n-sip');
+  await screen.findByText('Check Availability');
+  fireEvent.click(screen.getByText('Choose test date'));
+  fireEvent.click(await screen.findByRole('button', {name: 'Select time'}));
+  await screen.findByText(/Selected appointment:/);
+  fireEvent.change(screen.getByLabelText(/How many guests/), {target: {value: '2'}});
+  expect(screen.getByText(/You’ll pay now:/)).toHaveTextContent('Order total: $200.00');
+  fireEvent.click(screen.getByRole('checkbox', {name: /Patron Reusable Cup/}));
+  expect(screen.getByText(/You’ll pay now:/)).toHaveTextContent('Order total: $200.00');
+  fireEvent.click(screen.getByRole('checkbox', {name: /Patron Reusable Cup/}));
+  fireEvent.click(screen.getByRole('checkbox', {name: /Hookah with refills/}));
+  expect(screen.getByText(/You’ll pay now:/)).toHaveTextContent('Order total: $210.00');
+  fireEvent.change(screen.getByLabelText(/Full Name/), {target: {value: 'Test Client'}});
+  fireEvent.change(screen.getByLabelText(/^Email/), {target: {value: 'test@example.invalid'}});
+  fireEvent.change(screen.getByLabelText(/Confirm Email/), {target: {value: 'test@example.invalid'}});
+  fireEvent.change(screen.getByLabelText(/^Phone/), {target: {value: '3055550123'}});
+  fireEvent.submit(view.container.querySelector('form'));
+  await screen.findByText('Review Your Appointment');
+  const intake = window.fetch.mock.calls.find(([url]) => url.endsWith('/api/mix-n-sip'));
+  expect(JSON.parse(intake[1].body)).toMatchObject({calculatedBaseTotal: 150, calculatedAddonTotal: 60, calculatedOrderTotal: 210});
+  await waitFor(() => expect(screen.getByRole('button', {name: 'Continue to Payment'})).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', {name: 'Continue to Payment'}));
+  await waitFor(() => expect(axios.post).toHaveBeenCalled());
+  expect(axios.post.mock.calls[0][1].appointmentData).toMatchObject({price: 210, amount_due_now: 210});
+});
