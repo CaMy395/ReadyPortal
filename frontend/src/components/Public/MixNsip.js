@@ -90,7 +90,7 @@ const MixNsip = () => {
       : "Mix N' Sip – Group Experience";
   };
 
-  const getBaseTotal = () => mixNSipBaseTotal(formData.sessionMode, getGuestCount());
+  const getBaseTotal = () => mixNSipBaseTotal(formData.sessionMode, getGuestCount(), getAddonTotal());
 
   const getAddonTotal = () => {
     return (formData.addons || []).reduce(
