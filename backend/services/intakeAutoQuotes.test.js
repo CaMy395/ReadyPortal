@@ -118,31 +118,51 @@ test('existing quote or failed persistence does not send; uncertain SMTP is not 
 // Exercise the actual intake route callback with database/email boundaries
 // mocked, not a live lead. Extract this monolithic route so importing the app
 // does not start the server or execute unrelated provider integrations.
-test('intake submission commits before automatic quote workflow and reports quote state to owner',async()=>{
+// Exercise the actual intake route callback for all quote outcomes, including
+// a rejected push. Database, quote SMTP and notifier boundaries are mocked.
+test('intake submission commits first; only review-needed results invoke independent push and email',async()=>{
   const source=readFileSync(new URL('../app.js',import.meta.url),'utf8');
   const start=source.indexOf("app.post('/api/intake-form', async (req, res) => {");
   const end=source.indexOf('// Route to handle Craft Cocktails form submission',start);
   assert.ok(start>=0 && end>start);
-  const f=fake();
-  let route,committed=false,ack;
-  let ackDone;
-  const acknowledged=new Promise(resolve=>{ackDone=resolve;});
-  const db={query:async(sql)=>{
-    if(sql==='COMMIT') committed=true;
-    if(sql.includes('INSERT INTO intake_forms'))return {rows:[{id:42}],rowCount:1};
-    return {rows:[],rowCount:1};
-  },release:()=>{}};
-  const app={post:(path,handler)=>{assert.equal(path,'/api/intake-form');route=handler;}};
-  const quoter={process:async args=>{assert.ok(committed);assert.equal(args.intakeId,42);return f.service.process(args);}};
-  new Function('app','pool','validQuoteEmail','upsertClient','normalizePhone','marketingAttribution',
-    'ensureCampaignConsent','subscribers','intakeAutoQuoter','sendIntakeFormEmail',source.slice(start,end))(
-      app,{connect:async()=>db},validQuoteEmail,async()=>f.client,v=>v,()=>null,async()=>{},
-      {request:async()=>{}},quoter,async data=>{ack=data;ackDone();});
-  const response={statusCode:0,data:null,status(n){this.statusCode=n;return this;},json(d){this.data=d;return this;}};
-  await route({body:{...liveForm,date:ordinaryFutureDate(),budget:'1000'}},response);
-  assert.equal(response.statusCode,201);assert.ok(committed);
-  await Promise.race([acknowledged,new Promise((_,reject)=>setTimeout(()=>reject(Error('No acknowledgment')),1500))]);
-  assert.equal(ack.autoQuoteResult.status,'Sent');assert.equal(f.count(),1);
+  for (const scenario of [
+    {name:'standard',expected:'Sent',mail:1,push:0},
+    {name:'custom',expected:'Review',mail:0,push:1,patch:{additionalComments:'Please customize'}},
+    {name:'SMTP uncertain',expected:'Delivery unconfirmed',mail:1,push:1,failMail:true},
+    {name:'push unavailable',expected:'Review',mail:0,push:1,patch:{additionalComments:'Please customize'},failPush:true},
+    {name:'pricing unavailable',expected:'Review',mail:0,push:1,failPricing:true}
+  ]) {
+    const f=fake({failMail:scenario.failMail});
+    let route,committed=false,ack;
+    const pushed=[];
+    let ackDone;
+    const acknowledged=new Promise(resolve=>{ackDone=resolve;});
+    const db={query:async(sql)=>{
+      if(sql==='COMMIT') committed=true;
+      if(sql.includes('INSERT INTO intake_forms'))return {rows:[{id:42}],rowCount:1};
+      return {rows:[],rowCount:1};
+    },release:()=>{}};
+    const app={post:(path,handler)=>{assert.equal(path,'/api/intake-form');route=handler;}};
+    const quoter={process:async args=>{assert.ok(committed);assert.equal(args.intakeId,42);if(scenario.failPricing)throw Error('Pricing failed');return f.service.process(args);}};
+    const notifier={notify:async args=>{assert.ok(committed);pushed.push(args);if(scenario.failPush)throw Error('Push unavailable');}};
+    new Function('app','pool','validQuoteEmail','upsertClient','normalizePhone','marketingAttribution',
+      'ensureCampaignConsent','subscribers','intakeAutoQuoter','sendIntakeFormEmail','quoteReviewPush',source.slice(start,end))(
+        app,{connect:async()=>db},validQuoteEmail,async()=>f.client,v=>v,()=>null,async()=>{},
+        {request:async()=>{}},quoter,async data=>{ack=data;ackDone();},notifier);
+    const response={statusCode:0,data:null,status(n){this.statusCode=n;return this;},json(d){this.data=d;return this;}};
+    await route({body:{...liveForm,date:ordinaryFutureDate(),budget:'1000',...scenario.patch}},response);
+    assert.equal(response.statusCode,201,scenario.name);assert.ok(committed);
+    let timer;
+    try { await Promise.race([acknowledged,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('No acknowledgment')),1500);})]); }
+    finally {clearTimeout(timer);}
+    await Promise.resolve();
+    assert.equal(ack.autoQuoteResult.status,scenario.expected,scenario.name);assert.equal(f.count(),scenario.mail,scenario.name);
+    assert.equal(pushed.length,scenario.push,scenario.name);
+    if(scenario.push) {
+      assert.equal(pushed[0].intakeId,42);
+      assert.equal(pushed[0].quoteResult.status,scenario.expected);
+    }
+  }
 });
 
 test('automatic quote releases payment instructions only after accepted or actual payment; manual quotes unchanged',()=>{

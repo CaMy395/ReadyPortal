@@ -37,6 +37,7 @@ import assistantRouter from './routes/assistant.js';
 import quoteServiceCatalog from '../frontend/src/data/predefinedItems.json' with { type: 'json' };
 import eventPackagePrices from '../frontend/src/data/eventPackagePrices.json' with { type: 'json' };
 import { createIntakeAutoQuoter, validQuoteEmail } from './services/intakeAutoQuotes.js';
+import { createIntakeQuoteReviewNotifier } from './services/intakeQuoteReviewPush.js';
 import plaidAccountingRouter, { syncAllPlaidItems } from './routes/plaidAccounting.js';
 import cron from "node-cron";
 import { generateTrainingCertificatePDF } from "./services/trainingCertificateService.js";
@@ -11955,6 +11956,10 @@ const intakeAutoQuoter = createIntakeAutoQuoter(pool, {
   sendQuoteEmail,
 });
 
+const quoteReviewPush = createIntakeQuoteReviewNotifier(pool, {
+  send: payload => gigPush.send({}, {kind:'quote_reviews',payload}),
+});
+
 app.post('/api/intake-form', async (req, res) => {
   const {
     fullName,
@@ -12220,8 +12225,14 @@ app.post('/api/intake-form', async (req, res) => {
     Promise.resolve()
       .then(() => intakeAutoQuoter.process({intakeId:savedIntake.rows[0].id,client:intakeClient,form:autoInput}))
       .catch(() => ({status:'Review',reason:'Automatic quote check failed; review this inquiry'}))
-      .then((autoQuoteResult) =>
-        sendIntakeFormEmail({
+      .then((autoQuoteResult) => {
+        // Review alerts are independent of the existing email acknowledgment;
+        // push failure must never interfere with intake or email delivery.
+        if (['Review','Delivery unconfirmed'].includes(autoQuoteResult?.status)) {
+          Promise.resolve().then(() => quoteReviewPush.notify({intakeId:savedIntake.rows[0].id,form:autoInput,quoteResult:autoQuoteResult}))
+            .catch(error => console.error('Quote review push:',error.code||error.name));
+        }
+        return sendIntakeFormEmail({
           autoQuoteResult,
           fullName,
           email,
@@ -12261,8 +12272,8 @@ app.post('/api/intake-form', async (req, res) => {
           additionalComments: savedComments,
           service,
           smsOptIn: optedIn,
-        })
-      )
+        });
+      })
       .then(() => console.log("✅ Intake form email sent."))
       .catch((emailError) => console.error("❌ Error sending intake form email:", emailError?.message || emailError));
 
