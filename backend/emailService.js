@@ -8,6 +8,7 @@ import { submitBrevoEmail } from "./services/brevoEmail.js";
 import fs from "fs";
 import PDFDocument from "pdfkit";
 import QRCode from "qrcode";
+import { awaitsAvailability, isAutomaticQuote } from "./services/intakeAutoQuotes.js";
 
 /* =========================================================
    Helpers: formatting
@@ -79,6 +80,7 @@ const formatDate = (date) => {
   const d = new Date(date);
   if (Number.isNaN(d.getTime())) return "N/A";
   return d.toLocaleDateString("en-US", {
+    ...(/^\d{4}-\d{2}-\d{2}$/.test(String(date)) ? {timeZone:"UTC"} : {}),
     year: "numeric",
     month: "long",
     day: "numeric",
@@ -756,7 +758,7 @@ if (typeof payments === "string") {
 const generateQuotePDF = (quote) =>
   new Promise((resolve, reject) => {
     const q = normalizeQuote(quote);
-    const awaitingAvailability = /^AQ-\d+$/.test(String(q.quoteNumber)) && Number(q.amount_paid || 0) <= 0;
+    const awaitingAvailability = awaitsAvailability(q);
     const doc = new PDFDocument({
       size: "LETTER",
       margin: 42,
@@ -1028,7 +1030,7 @@ const generateQuotePDF = (quote) =>
       doc.font("Helvetica-Bold").fontSize(9).fillColor(colors.white)
         .text("Square", left + 16, paymentY + 30);
       doc.font("Helvetica").fontSize(8).fillColor("#E7DDE0")
-        .text("Reply to your quote email to accept", left + 62, paymentY + 30);
+        .text(isAutomaticQuote(q) ? "Reply to arrange Square payment" : "Reply to your quote email to accept", left + 62, paymentY + 30);
       doc.font("Helvetica-Bold").fontSize(9).fillColor(colors.white)
         .text("Zelle", left + 300, paymentY + 30);
       doc.font("Helvetica").fontSize(8).fillColor("#E7DDE0")
@@ -1064,7 +1066,7 @@ const buildQuoteEmailHtml = (quote) => {
   const amountPaid = Number(q.amount_paid || 0);
   const balanceDue = Math.max(Number(q.balance_due ?? total - amountPaid), 0);
   const isPaid = balanceDue <= 0;
-  const awaitingAvailability = /^AQ-\d+$/.test(String(q.quoteNumber)) && amountPaid <= 0;
+  const awaitingAvailability = awaitsAvailability(q);
 
   const quoteNumber = escapeEmailHtml(q.quoteNumber || "N/A");
   const clientName = escapeEmailHtml(q.clientName || "there");
@@ -1132,7 +1134,7 @@ const buildQuoteEmailHtml = (quote) => {
             </tr>
             <tr>
               <td style="padding:12px 34px 30px;">
-                <div style="padding:18px 20px;border-left:4px solid #d5a64a;background:#fff9ec;border-radius:8px;color:#574b3b;font-size:14px;line-height:1.6;"><strong style="color:#342a20;">Your detailed quote is attached as a PDF.</strong><br>${awaitingAvailability ? "This quote is subject to availability and event details. It does not reserve your date. Reply to confirm availability and receive payment instructions before paying." : "Reply to this email with any questions or when you are ready to move forward."}</div>
+                <div style="padding:18px 20px;border-left:4px solid #d5a64a;background:#fff9ec;border-radius:8px;color:#574b3b;font-size:14px;line-height:1.6;"><strong style="color:#342a20;">Your detailed quote is attached as a PDF.</strong><br>${awaitingAvailability ? "This quote is subject to availability and event details. It does not reserve your date. Reply to confirm availability and receive payment instructions before paying." : isAutomaticQuote(q) && String(q.status).toLowerCase()==="accepted" ? "Availability and details have been reviewed. To secure your date, follow the payment options on the attached quote; your date is not reserved until the required booking payment is received." : "Reply to this email with any questions or when you are ready to move forward."}</div>
                 <p style="margin:24px 0 0;font-size:15px;line-height:1.6;">We look forward to helping make your event exceptional.</p>
                 <p style="margin:12px 0 0;font-size:15px;line-height:1.6;"><strong>Ready Bartending LLC.</strong><br><span style="color:#776b6e;">Professional service. Memorable experiences.</span></p>
               </td>
@@ -1151,16 +1153,16 @@ const buildQuoteEmailHtml = (quote) => {
 const sendQuoteEmail = async (recipientEmail, quote) => {
   const transporter = getTransporter("PAY");
   const q = normalizeQuote(quote);
-  const awaitingAvailability = /^AQ-\d+$/.test(String(q.quoteNumber)) && Number(q.amount_paid || 0) <= 0;
+  const awaitingAvailability = awaitsAvailability(q);
 
   const pdfBuffer = await generateQuotePDF(q);
 
   const mailOptions = {
     from: process.env.PAY_EMAIL,
     to: recipientEmail,
-    ...(awaitingAvailability && process.env.EMAIL_USER ? {replyTo:process.env.EMAIL_USER} : {}),
+    ...(isAutomaticQuote(q) && process.env.EMAIL_USER ? {replyTo:process.env.EMAIL_USER} : {}),
     subject: `Your Ready Bartending Quote #${q.quoteNumber || "RB"}`,
-    text: `Hi ${q.clientName || "there"},\n\nYour Ready Bartending quote #${q.quoteNumber || "N/A"} is attached as a PDF.\n\nTotal: ${formatQuoteCurrency(q.total_amount)}\nAmount paid: ${formatQuoteCurrency(q.amount_paid)}\n${awaitingAvailability ? "If booked" : "Balance due"}: ${formatQuoteCurrency(q.balance_due)}\n\n${awaitingAvailability ? "This quote is subject to availability and event details. It does not reserve your date. Reply to confirm availability and receive payment instructions before paying." : "Reply to this email with any questions or when you are ready to move forward."}\n\nReady Bartending LLC.`,
+    text: `Hi ${q.clientName || "there"},\n\nYour Ready Bartending quote #${q.quoteNumber || "N/A"} is attached as a PDF.\n\nTotal: ${formatQuoteCurrency(q.total_amount)}\nAmount paid: ${formatQuoteCurrency(q.amount_paid)}\n${awaitingAvailability ? "If booked" : "Balance due"}: ${formatQuoteCurrency(q.balance_due)}\n\n${awaitingAvailability ? "This quote is subject to availability and event details. It does not reserve your date. Reply to confirm availability and receive payment instructions before paying." : isAutomaticQuote(q) && String(q.status).toLowerCase()==="accepted" ? "Availability and details have been reviewed. To secure your date, follow the payment options on the attached quote; your date is not reserved until the required booking payment is received." : "Reply to this email with any questions or when you are ready to move forward."}\n\nReady Bartending LLC.`,
     html: buildQuoteEmailHtml(q),
     attachments: [
       {
@@ -1234,49 +1236,7 @@ const sendIntakeFormEmail = async (formData) => {
     to: process.env.EMAIL_USER,
     replyTo: formData.email,
     subject: formData.autoQuoteResult?.status === 'Sent' ? "New Client Intake — Automatic Quote Sent" : "New Client Intake — Quote Review Needed",
-    html: `
-      <h3>New Client Intake Form Submission</h3>
-      <p><strong>Quote status:</strong> ${escapeEmailHtml(formData.autoQuoteResult?.status || 'Review')} — ${escapeEmailHtml(formData.autoQuoteResult?.reason || 'Review this inquiry')}${formData.autoQuoteResult?.quoteNumber ? ' ('+escapeEmailHtml(formData.autoQuoteResult.quoteNumber)+')' : ''}</p> 
-      <p><strong>Full Name:</strong> ${formData.fullName}</p>
-      <p><strong>Email:</strong> ${formData.email}</p>
-      <p><strong>Phone:</strong> ${formData.phone}</p>
-      <p><strong>Date:</strong> ${formData.date}</p>
-      <p><strong>Time:</strong> ${formatTime(formData.time)}</p>
-      <p><strong>Entity Type:</strong> ${formData.entityType}</p>
-      <p><strong>Business Name:</strong> ${formData.businessName || "N/A"}</p>
-      <p><strong>First-Time Booking:</strong> ${formData.firstTimeBooking ? "Yes" : "No"}</p>
-      <p><strong>Event Type:</strong> ${formData.eventType}</p>
-      <p><strong>Age Range:</strong> ${formData.ageRange}</p>
-      <p><strong>Event Name:</strong> ${formData.eventName}</p>
-      <p><strong>Event Location:</strong> ${formData.eventLocation}</p>
-      <p><strong>Gender Preference:</strong> ${
-        formData.genderMatters ? formData.preferredGender : "No preference"
-      }</p>
-      <p><strong>Open Bar:</strong> ${formData.openBar ? "Yes" : "No"}</p>
-      <p><strong>Facilities:</strong> ${formData.locationFeatures?.join(", ") || "None"}</p>
-      <p><strong>Staff Attire:</strong> ${formData.staffAttire}</p>
-      <p><strong>Event Duration:</strong> ${formData.eventDuration}</p>
-      <p><strong>On-Site Parking:</strong> ${formData.onSiteParking ? "Yes" : "No"}</p>
-      <p><strong>Local Parking:</strong> ${formData.localParking ? "Yes" : "No"}</p>
-      <p><strong>Additional Prep Time:</strong> ${formData.additionalPrepTime ? "Yes" : "No"}</p>
-      <p><strong>NDA Required:</strong> ${formData.ndaRequired ? "Yes" : "No"}</p>
-      <p><strong>Food Catering:</strong> ${formData.foodCatering ? "Yes" : "No"}</p>
-      <p><strong>Guest Count:</strong> ${formData.guestCount}</p>
-      <p><strong>Home or Venue:</strong> ${formData.homeOrVenue}</p>
-      <p><strong>Venue Name:</strong> ${formData.venueName || "N/A"}</p>
-      <p><strong>Bartending License Required:</strong> ${
-        formData.bartendingLicenseRequired ? "Yes" : "No"
-      }</p>
-      <p><strong>Insurance Required:</strong> ${formData.insuranceRequired ? "Yes" : "No"}</p>
-      <p><strong>Liquor License Required:</strong> ${formData.liquorLicenseRequired ? "Yes" : "No"}</p>
-      <p><strong>Indoors Event:</strong> ${formData.indoorsEvent ? "Yes" : "No"}</p>
-      <p><strong>Budget:</strong> ${formData.budget}</p>
-      <p><strong>Add-ons:</strong> ${formData.addons?.join(", ") || "None"}</p>
-      <p><strong>How Heard:</strong> ${formData.howHeard}</p>
-      <p><strong>Referral:</strong> ${formData.referral || "None"}</p>
-      <p><strong>Referral Details:</strong> ${formData.referralDetails || "None"}</p>
-      <p><strong>Additional Comments:</strong> ${formData.additionalComments || "None"}</p>
-    `,
+    html: "",
   };
 
   const yesNo = (value) => {
@@ -1328,6 +1288,10 @@ const sendIntakeFormEmail = async (formData) => {
       <td style="padding:11px 13px;border-bottom:1px solid #eadfe1;background:${index % 2 ? "#fdfafb" : "#ffffff"};color:#766b6e;font-size:12px;font-weight:bold;vertical-align:top;width:34%;">${answer(label)}</td>
       <td style="padding:11px 13px;border-bottom:1px solid #eadfe1;background:${index % 2 ? "#fdfafb" : "#ffffff"};color:#241f20;font-size:13px;line-height:1.5;vertical-align:top;">${answer(value)}</td>
     </tr>`).join("");
+
+  mailOptions.html = `<h3>New Client Intake Form Submission</h3>
+    <p><strong>Quote status:</strong> ${escapeEmailHtml(formData.autoQuoteResult?.status || 'Review')} — ${escapeEmailHtml(formData.autoQuoteResult?.reason || 'Review this inquiry')}${formData.autoQuoteResult?.quoteNumber ? ' ('+escapeEmailHtml(formData.autoQuoteResult.quoteNumber)+')' : ''}</p>
+    <table style="border-collapse:collapse;width:100%">${detailRows}</table>`;
 
   const clientMailOptions = {
     from: sender,

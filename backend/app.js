@@ -8582,6 +8582,10 @@ app.patch('/api/quotes/:id', async (req, res) => {
 
     const before = beforeRes.rows[0];
     const payload = { ...(req.body || {}) };
+    if (/^AQ-\d+$/.test(String(before.quote_number)) && Object.hasOwn(payload,'quote_number') && payload.quote_number !== before.quote_number) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({error:'Automatic quote identifiers cannot be changed.'});
+    }
     // The edit form can carry an outdated paid flag after adding a service.
     // Reconcile with existing payment rows, without recording new income.
     const ledger = await client.query(

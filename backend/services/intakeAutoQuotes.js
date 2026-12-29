@@ -7,6 +7,8 @@ const review = reason => ({ status: 'Review', reason });
 const isInteger = (value, min, max) => ['string','number'].includes(typeof value) && /^(0|[1-9]\d*)$/.test(String(value)) &&
   Number.isInteger(Number(value)) && Number(value) >= min && Number(value) <= max;
 const roundMoney = value => Math.round(value * 100) / 100;
+export const isAutomaticQuote = quote => /^AQ-\d+$/.test(String(quote?.quoteNumber || quote?.quote_number || ''));
+export const awaitsAvailability = quote => isAutomaticQuote(quote) && Number(quote?.amount_paid || 0)<=0 && lower(quote?.status)!=='accepted';
 export const validQuoteEmail = value => typeof value === 'string' && value.length <= 254 &&
   /^[A-Z0-9.!#$%&'*+/=?^_\x60{|}~-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)+$/i.test(value.trim());
 
@@ -136,6 +138,7 @@ export function planIntakeQuote(input, { publicPackages, quoteCatalog, now = new
   const barCount = (chosen.get('ready_bar')||0)+(chosen.get('quick_bar')||0);
   const needsBar = pkg?.tier==='premium' || barCount>0;
   // Mobile inventory, multiple bars and two-vehicle delivery require review.
+  if (barCount && hours!==4) return review('Mobile bar rental duration requires review');
   if (barCount > 1 || pkg?.tier==='premium' && (barCount>0 || pkg.guests>=200)) return review('Mobile bar inventory or transport needs review');
   if (needsBar && !['yes','no'].includes(p.separateBarTransport)) return review('Mobile bar drop-off/pick-up not confirmed');
   if (pkg?.tier==='basic' && !barCount && !p.locationFeatures.includes('Built-in Bar')) return review('Basic package requires a usable bar or mobile-bar add-on');
@@ -186,12 +189,14 @@ export function createIntakeAutoQuoter(pool, {publicPackages, quoteCatalog, driv
     let quote;
     try {
       await ready();
+      const prior=await pool.query('SELECT auto_quote_id,auto_quote_status,auto_quote_reason FROM intake_forms WHERE id=$1',[intakeId]);
+      if (prior.rows[0]?.auto_quote_id) return {status:prior.rows[0].auto_quote_status||'Delivery unconfirmed',reason:prior.rows[0].auto_quote_reason||'Check linked quote',quoteNumber:'AQ-'+intakeId};
       const reject=async reason=>{await mark(intakeId,'Review',reason);return review(reason);};
       if (!enabled) return reject('Automatic quotes disabled; review inquiry');
       if (!contactMatches(client,form)) return reject('Contact differs from existing client details');
       let plan=planIntakeQuote(form,{publicPackages,quoteCatalog});
       if (plan.status!=='Verify travel') return reject(plan.reason);
-      await mark(intakeId,'Checking pricing','Automatic quote check in progress; refresh before drafting');
+      await pool.query("UPDATE intake_forms SET auto_quote_status='Checking pricing',auto_quote_reason='Automatic quote check in progress; refresh before drafting' WHERE id=$1 AND auto_quote_id IS NULL",[intakeId]);
       // Also cap distance lookups before invoking the provider. Delete expired
       // rate-limit buckets to keep the table bounded.
       await pool.query("DELETE FROM intake_auto_quote_limits WHERE hour < now()-interval '2 days'");
@@ -210,10 +215,10 @@ export function createIntakeAutoQuoter(pool, {publicPackages, quoteCatalog, driv
         // Serialize same-recipient reservations across processes; one pending quote
         // per recipient/event date, even if a retry changes add-ons or event time.
         await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',['intake-autoquote:'+lower(form.email)]);
-        const state=await db.query('SELECT auto_quote_id FROM intake_forms WHERE id=$1 FOR UPDATE',[intakeId]);
+        const state=await db.query('SELECT auto_quote_id,auto_quote_status,auto_quote_reason FROM intake_forms WHERE id=$1 FOR UPDATE',[intakeId]);
         if (!state.rowCount || state.rows[0].auto_quote_id) {
           await db.query('ROLLBACK');
-          return review('An automatic quote is already linked to this intake');
+          return {status:state.rows[0]?.auto_quote_status||'Delivery unconfirmed',reason:state.rows[0]?.auto_quote_reason||'Check linked quote'};
         }
         const existing=await db.query('SELECT id FROM quotes WHERE (client_id=$1 OR lower(trim(client_email))=$2) AND event_date::date=$3::date LIMIT 1',[client.id,lower(form.email),form.date]);
         if (existing.rowCount) {

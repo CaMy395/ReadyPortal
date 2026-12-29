@@ -193,6 +193,8 @@ const QuotesPreviewPage = () => {
 
   const handleSave = async () => {
     if (!editQuote) return;
+    if (/^AQ-\d+$/.test(String(quote?.quote_number || '')) && editQuote.status === 'Accepted' && quote?.status !== 'Accepted' &&
+        !window.confirm('Have you verified availability, final pricing and client acceptance? Accepted enables payment instructions on resend; no date is reserved.')) return;
 
     setSaving(true);
     setError('');
@@ -419,6 +421,7 @@ const QuotesPreviewPage = () => {
           <Row label="Quote #">
             <input
               value={editQuote.quote_number}
+              readOnly={/^AQ-\d+$/.test(String(quote.quote_number || ''))}
               onChange={(e) => setEditQuote((q) => ({ ...q, quote_number: e.target.value }))}
               style={{ width: '100%' }}
               placeholder="e.g. RB-2025-0012"
@@ -456,6 +459,7 @@ const QuotesPreviewPage = () => {
         </>
       )}
 
+      {/^AQ-\d+$/.test(String(quote.quote_number || '')) && <p role="note"><strong>Automatic quote:</strong> Confirm availability, final pricing and client acceptance, then Edit → Accepted → Save. Open Quotes &amp; Client Balances and email the saved quote to release payment instructions. Do not mark Confirmed before booking requirements are satisfied.</p>}
       <SectionTitle>Bill To</SectionTitle>
 
       {isEditing ? (

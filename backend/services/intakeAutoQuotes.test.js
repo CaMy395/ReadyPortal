@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import { planIntakeQuote, validQuoteEmail, contactMatches, createIntakeAutoQuoter } from './intakeAutoQuotes.js';
+import { planIntakeQuote, validQuoteEmail, contactMatches, createIntakeAutoQuoter, awaitsAvailability } from './intakeAutoQuotes.js';
 import publicPackages from '../../frontend/src/data/eventPackagePrices.json' with {type:'json'};
 import quoteCatalog from '../../frontend/src/data/predefinedItems.json' with {type:'json'};
 
@@ -45,7 +45,7 @@ test('absolute capacity, duration, staff minimum, mobile bar double counting, un
     {service:premium,eventType:premium,addons:[{key:'quick_bar',name:'Quick Bar',qty:1}]},
     {insuranceRequired:true},{additionalComments:'Need custom cocktails'},{onSiteParking:'no'},{date:'2027-02-14'},{date:'2027-01-01'},
     {service:'Custom Package',eventType:'Custom Package'},{service:basic,eventType:basic,locationFeatures:['None of the above']},
-    {eventDuration:'4.5'},{separateBarTransport:'unsure',addons:[{key:'quick_bar',name:'Quick Bar',qty:1},{key:'bartender',name:'Bartender',qty:1}]}]) {
+    {eventDuration:'4.5'},{eventDuration:'6',addons:[{key:'quick_bar',qty:1},{key:'bartender',qty:1}]},{separateBarTransport:'unsure',addons:[{key:'quick_bar',name:'Quick Bar',qty:1},{key:'bartender',name:'Bartender',qty:1}]}]) {
     assert.equal(run(patch).status,'Review',JSON.stringify(patch));
   }
 });
@@ -73,7 +73,7 @@ test('existing client identity mismatch requires review',()=>{
 // Date chosen relative to current day so the service's live clock stays future.
 const future = new Date(Date.now()+30*86400000).toISOString().slice(0,10);
 const liveForm={...input,date:future};
-function fake({existing=false,failMail=false,failInsert=false}={}) {
+function fake({existing=false,failMail=false,failInsert=false,existingIntake=false}={}) {
   const log=[]; let mailCount=0;
   const client={id:11,email:input.email,full_name:input.fullName,phone:input.phone};
   const db={
@@ -84,7 +84,7 @@ function fake({existing=false,failMail=false,failInsert=false}={}) {
       return {rowCount:1,rows:[]};
     },release:()=>{}
   };
-  const pool={query:async(sql,params)=>{log.push({sql,params});return {rowCount:1,rows:[]};},connect:async()=>db};
+  const pool={query:async(sql,params)=>{log.push({sql,params});if(existingIntake && sql.startsWith('SELECT auto_quote_id'))return {rowCount:1,rows:[{auto_quote_id:99,auto_quote_status:'Sent',auto_quote_reason:'Quote already emailed'}]};return {rowCount:1,rows:[]};},connect:async()=>db};
   const service=createIntakeAutoQuoter(pool,{publicPackages,quoteCatalog,drivingMiles:async()=>5,
     sendQuoteEmail:async(email,quote)=>{mailCount++;log.push({sql:'SMTP',email,quote});if(failMail) throw Error('SMTP uncertain');}});
   return {log,client,service,count:()=>mailCount};
@@ -143,4 +143,19 @@ test('intake submission commits before automatic quote workflow and reports quot
   assert.equal(response.statusCode,201);assert.ok(committed);
   await Promise.race([acknowledged,new Promise((_,reject)=>setTimeout(()=>reject(Error('No acknowledgment')),1500))]);
   assert.equal(ack.autoQuoteResult.status,'Sent');assert.equal(f.count(),1);
+});
+
+test('automatic quote releases payment instructions only after accepted or actual payment; manual quotes unchanged',()=>{
+  assert.equal(awaitsAvailability({quoteNumber:'AQ-42',status:'Pending',amount_paid:0}),true);
+  assert.equal(awaitsAvailability({quoteNumber:'AQ-42',status:'Accepted',amount_paid:0}),false);
+  assert.equal(awaitsAvailability({quoteNumber:'AQ-42',status:'Confirmed',amount_paid:0}),true);
+  assert.equal(awaitsAvailability({quoteNumber:'AQ-42',status:'Deposit Paid',amount_paid:100}),false);
+  assert.equal(awaitsAvailability({quoteNumber:'Q-42',status:'Pending',amount_paid:0}),false);
+});
+
+test('already-linked intake stays sent and does not trigger another email or price check',async()=>{
+  const f=fake({existingIntake:true});
+  const result=await f.service.process({intakeId:42,client:f.client,form:{...liveForm,date:ordinaryFutureDate()}});
+  assert.equal(result.status,'Sent');assert.equal(result.quoteNumber,'AQ-42');assert.equal(f.count(),0);
+  assert.equal(f.log.some(x=>x.sql.startsWith('INSERT INTO quotes')||x.sql.includes("SET auto_quote_status='Checking pricing'")),false);
 });

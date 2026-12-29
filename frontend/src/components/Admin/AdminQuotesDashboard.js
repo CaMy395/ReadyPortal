@@ -9,6 +9,7 @@ const apiUrl = API_BASE_URL;
 const money = (value) => `$${(Number(value) || 0).toFixed(2)}`;
 const recordDate = (row) => row.created_at || row.event_date || row.date || '';
 const displayedBalanceOf = balanceOf;
+const automatic = row => /^AQ-\d+$/.test(String(row.quote_number || ''));
 const groupKey = (row) => row.client_id ? `client:${row.client_id}` : row.client_email ? `email:${String(row.client_email).trim().toLowerCase()}` : `name:${String(row.client_name || 'Unknown').trim().toLowerCase()}`;
 
 function ClientBalanceGroup({ group, changeQuote, updateQuote, deleteQuote, sendQuote, savingId, sendingId }) {
@@ -38,7 +39,7 @@ function ClientBalanceGroup({ group, changeQuote, updateQuote, deleteQuote, send
       const balanceDue = displayedBalanceOf(row);
       const paidInFull = row.track_balance && balanceDue <= 0.005;
       return <tr key={`${row.source}-${row.id}`}>
-        <td>{appointment ? <span className="booking-record-label"><FaCalendarCheck /> {row.title || 'Appointment'}</span> : <Link to={`/admin/quote-preview/${row.id}`}>{row.quote_number}</Link>}</td>
+        <td>{appointment ? <span className="booking-record-label"><FaCalendarCheck /> {row.title || 'Appointment'}</span> : <><Link to={`/admin/quote-preview/${row.id}`}>{row.quote_number}</Link>{automatic(row) && <div><small>Auto quote: after verifying availability and final price, save Accepted, then email the quote for payment. Pending sends no payment instructions.</small></div>}</>}</td>
         <td>{row.event_date ? new Date(`${String(row.event_date).slice(0, 10)}T12:00:00`).toLocaleDateString() : 'N/A'}</td>
         <td>{appointment ? <span className="record-source-pill booking">Booked</span> : <select value={row.status || 'Pending'} onChange={(event) => changeQuote(row.id, 'status', event.target.value)}><option>Pending</option><option>Accepted</option><option>Deposit Paid</option><option>Cancelled</option><option>Confirmed</option></select>}</td>
         <td>{<input type="number" min="0" step="0.01" value={row.deposit_amount || ''} onChange={(event) => changeQuote(row.id, 'deposit_amount', event.target.value, row.source)} placeholder="0.00" disabled={appointment && paidInFull} />}</td>
@@ -123,6 +124,7 @@ export default function AdminQuotesDashboard() {
       }
       return;
     }
+    if (automatic(quote) && quote.status === 'Accepted' && !window.confirm('Have you confirmed availability, final pricing and the client’s request to proceed? Accepted enables payment instructions; it does not confirm a booking.')) return;
     const action = `update:${quote.id}`;
     if (pendingActions.current.has(action)) return;
     pendingActions.current.add(action);
@@ -165,6 +167,7 @@ export default function AdminQuotesDashboard() {
   const deleteQuote = async (id) => { if (!window.confirm('Delete this quote? This cannot be undone.')) return; const response = await fetch(`${apiUrl}/api/quotes/${id}`, { method: 'DELETE' }); if (response.ok) setQuotes((current) => current.filter((row) => row.id !== id)); };
   const sendQuote = async (quote) => {
     if (!quote.client_email) return alert('Cannot send quote: missing client email.');
+    if (automatic(quote) && !window.confirm('Email this saved automatic quote? Payment instructions are included only after Accepted is saved (or a payment is recorded).')) return;
     const action = `send:${quote.id}`;
     if (pendingActions.current.has(action)) return;
     pendingActions.current.add(action); setSendingId(quote.id);
