@@ -146,9 +146,9 @@ test('intake submission commits first; only review-needed results invoke indepen
     const quoter={process:async args=>{assert.ok(committed);assert.equal(args.intakeId,42);if(scenario.failPricing)throw Error('Pricing failed');return f.service.process(args);}};
     const notifier={notify:async args=>{assert.ok(committed);pushed.push(args);if(scenario.failPush)throw Error('Push unavailable');}};
     new Function('app','pool','validQuoteEmail','upsertClient','normalizePhone','marketingAttribution',
-      'ensureCampaignConsent','subscribers','intakeAutoQuoter','sendIntakeFormEmail','quoteReviewPush',source.slice(start,end))(
+      'ensureCampaignConsent','subscribers','intakeAutoQuoter','sendIntakeFormEmail','quoteReviewPush','validateExperienceChoices','hasHookah',source.slice(start,end))(
         app,{connect:async()=>db},validQuoteEmail,async()=>f.client,v=>v,()=>null,async()=>{},
-        {request:async()=>{}},quoter,async data=>{ack=data;ackDone();},notifier);
+        {request:async()=>{}},quoter,async data=>{ack=data;ackDone();},notifier,()=>({cocktails:[],hookahFlavor:null}),()=>false);
     const response={statusCode:0,data:null,status(n){this.statusCode=n;return this;},json(d){this.data=d;return this;}};
     await route({body:{...liveForm,date:ordinaryFutureDate(),budget:'1000',...scenario.patch}},response);
     assert.equal(response.statusCode,201,scenario.name);assert.ok(committed);
