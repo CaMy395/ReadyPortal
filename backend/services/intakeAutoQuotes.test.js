@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import { validateExperienceChoices, hasHookah } from '../../frontend/src/experienceChoices.mjs';
 import { planIntakeQuote, validQuoteEmail, contactMatches, createIntakeAutoQuoter, awaitsAvailability } from './intakeAutoQuotes.js';
 import publicPackages from '../../frontend/src/data/eventPackagePrices.json' with {type:'json'};
 import quoteCatalog from '../../frontend/src/data/predefinedItems.json' with {type:'json'};
@@ -84,7 +85,7 @@ function fake({existing=false,failMail=false,failInsert=false,existingIntake=fal
       return {rowCount:1,rows:[]};
     },release:()=>{}
   };
-  const pool={query:async(sql,params)=>{log.push({sql,params});if(existingIntake && sql.startsWith('SELECT auto_quote_id'))return {rowCount:1,rows:[{auto_quote_id:99,auto_quote_status:'Sent',auto_quote_reason:'Quote already emailed'}]};return {rowCount:1,rows:[]};},connect:async()=>db};
+  const pool={query:async(sql,params)=>{log.push({sql,params});if(existingIntake && sql.startsWith('SELECT auto_quote_id'))return {rowCount:1,rows:[{auto_quote_id:99,auto_quote_status:'Draft ready',auto_quote_reason:'Internal draft waiting for approval'}]};return {rowCount:1,rows:[]};},connect:async()=>db};
   const service=createIntakeAutoQuoter(pool,{publicPackages,quoteCatalog,drivingMiles:async()=>5,
     sendQuoteEmail:async(email,quote)=>{mailCount++;log.push({sql:'SMTP',email,quote});if(failMail) throw Error('SMTP uncertain');}});
   return {log,client,service,count:()=>mailCount};
@@ -97,21 +98,21 @@ function ordinaryFutureDate() {
   }
   throw Error('No ordinary future date');
 }
-test('intake service creates pending zero-paid quote, commits before one email',async()=>{
+test('intake service creates an internal zero-paid draft and never emails pricing',async()=>{
   const f=fake(),form={...liveForm,date:ordinaryFutureDate()};
   const result=await f.service.process({intakeId:42,client:f.client,form});
-  assert.equal(result.status,'Sent');assert.equal(f.count(),1);
-  const saved=f.log.find(x=>x.sql.startsWith('INSERT INTO quotes')), sent=f.log.find(x=>x.sql==='SMTP');
-  assert.match(saved.sql,/'Pending'/);assert.match(saved.sql,/0,false/);
-  assert.equal(saved.params[2],200);assert.equal(sent.quote.balance_due,200);assert.equal(sent.quote.deposit_amount,0);
-  assert.ok(f.log.findIndex(x=>x.sql==='COMMIT')<f.log.findIndex(x=>x.sql==='SMTP'));
+  assert.equal(result.status,'Draft ready');assert.equal(f.count(),0);
+  const saved=f.log.find(x=>x.sql.startsWith('INSERT INTO quotes'));
+  assert.match(saved.sql,/'Draft'/);assert.match(saved.sql,/0,false/);
+  assert.equal(saved.params[2],200);assert.ok(f.log.some(x=>x.sql==='COMMIT'));
+  assert.ok(f.log.some(x=>x.sql.includes("auto_quote_status='Draft ready'")));
 });
-test('existing quote or failed persistence does not send; uncertain SMTP is not retried',async()=>{
+test('duplicate or failed persistence remains manual; never an automatic email',async()=>{
   for(const options of [{existing:true},{failInsert:true},{failMail:true}]){
     const f=fake(options);
     const result=await f.service.process({intakeId:42,client:f.client,form:{...liveForm,date:ordinaryFutureDate()}});
-    assert.equal(f.count(),options.failMail?1:0);
-    assert.equal(result.status,options.failMail?'Delivery unconfirmed':'Review');
+    assert.equal(f.count(),0);
+    assert.equal(result.status,options.failMail?'Draft ready':'Review');
   }
 });
 
@@ -120,16 +121,16 @@ test('existing quote or failed persistence does not send; uncertain SMTP is not 
 // does not start the server or execute unrelated provider integrations.
 // Exercise the actual intake route callback for all quote outcomes, including
 // a rejected push. Database, quote SMTP and notifier boundaries are mocked.
-test('intake submission commits first; only review-needed results invoke independent push and email',async()=>{
+test('intake submits internal drafts or review requests; every result alerts owner without quote mail',async()=>{
   const source=readFileSync(new URL('../app.js',import.meta.url),'utf8');
   const start=source.indexOf("app.post('/api/intake-form', async (req, res) => {");
   const end=source.indexOf('// Route to handle Craft Cocktails form submission',start);
   assert.ok(start>=0 && end>start);
   for (const scenario of [
-    {name:'standard',expected:'Sent',mail:1,push:0},
+    {name:'standard',expected:'Draft ready',mail:0,push:1},
     {name:'custom',expected:'Review',mail:0,push:1,patch:{additionalComments:'Please customize'}},
-    {name:'SMTP uncertain',expected:'Delivery unconfirmed',mail:1,push:1,failMail:true},
-    {name:'push unavailable',expected:'Review',mail:0,push:1,patch:{additionalComments:'Please customize'},failPush:true},
+    {name:'no automatic quote mail even if mailer fails',expected:'Draft ready',mail:0,push:1,failMail:true},
+    {name:'push unavailable',expected:'Draft ready',mail:0,push:1,failPush:true},
     {name:'pricing unavailable',expected:'Review',mail:0,push:1,failPricing:true}
   ]) {
     const f=fake({failMail:scenario.failMail});
@@ -148,7 +149,7 @@ test('intake submission commits first; only review-needed results invoke indepen
     new Function('app','pool','validQuoteEmail','upsertClient','normalizePhone','marketingAttribution',
       'ensureCampaignConsent','subscribers','intakeAutoQuoter','sendIntakeFormEmail','quoteReviewPush','validateExperienceChoices','hasHookah',source.slice(start,end))(
         app,{connect:async()=>db},validQuoteEmail,async()=>f.client,v=>v,()=>null,async()=>{},
-        {request:async()=>{}},quoter,async data=>{ack=data;ackDone();},notifier,()=>({cocktails:[],hookahFlavor:null}),()=>false);
+        {request:async()=>{}},quoter,async data=>{ack=data;ackDone();},notifier,validateExperienceChoices,hasHookah);
     const response={statusCode:0,data:null,status(n){this.statusCode=n;return this;},json(d){this.data=d;return this;}};
     await route({body:{...liveForm,date:ordinaryFutureDate(),budget:'1000',...scenario.patch}},response);
     assert.equal(response.statusCode,201,scenario.name);assert.ok(committed);
@@ -173,9 +174,9 @@ test('automatic quote releases payment instructions only after accepted or actua
   assert.equal(awaitsAvailability({quoteNumber:'Q-42',status:'Pending',amount_paid:0}),false);
 });
 
-test('already-linked intake stays sent and does not trigger another email or price check',async()=>{
+test('already-linked intake stays draft and does not trigger another email or price check',async()=>{
   const f=fake({existingIntake:true});
   const result=await f.service.process({intakeId:42,client:f.client,form:{...liveForm,date:ordinaryFutureDate()}});
-  assert.equal(result.status,'Sent');assert.equal(result.quoteNumber,'AQ-42');assert.equal(f.count(),0);
+  assert.equal(result.status,'Draft ready');assert.equal(result.quoteNumber,'AQ-42');assert.equal(f.count(),0);
   assert.equal(f.log.some(x=>x.sql.startsWith('INSERT INTO quotes')||x.sql.includes("SET auto_quote_status='Checking pricing'")),false);
 });

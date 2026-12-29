@@ -104,6 +104,8 @@ const MixNsipSection = ({ mixNSip }) => {
               <th>Order Total</th>
               <th>Paid</th>
               <th>Remaining Balance</th>
+              <th>Cocktails selected</th>
+              <th>Hookah flavor</th>
               <th>Add-ons</th>
               <th>Location</th>
               <th>Address</th>
@@ -127,6 +129,8 @@ const MixNsipSection = ({ mixNSip }) => {
                   <td>{money(form.booking_total) || detail(form, 'Order Total')}</td>
                   <td>{money(form.booking_paid) || 'No payment recorded'}</td>
                   <td>{money(form.booking_remaining) || detail(form, 'Order Total')}</td>
+                  <td>{detail(form, 'Cocktails selected')}</td>
+                  <td>{detail(form, 'Hookah flavor')}</td>
                   <td>
                     {Array.isArray(form.addons)
                       ? (form.addons.length ? form.addons.join(', ') : 'None')

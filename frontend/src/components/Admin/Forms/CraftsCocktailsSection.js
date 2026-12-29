@@ -88,6 +88,8 @@ const CraftsCocktailsSection = ({ craftCocktails }) => {
               <th>Order Total</th>
               <th>Due at Checkout</th>
               <th>Remaining Balance</th>
+              <th>Cocktails selected</th>
+              <th>Hookah flavor</th>
               <th>Add-ons</th>
               <th>Location</th>
               <th>Address</th>
@@ -111,6 +113,8 @@ const CraftsCocktailsSection = ({ craftCocktails }) => {
                   <td>{detail(form, 'Order Total')}</td>
                   <td>{detail(form, 'Due at Checkout')}</td>
                   <td>{detail(form, 'Expected Remaining Balance')}</td>
+                  <td>{detail(form, 'Cocktails selected')}</td>
+                  <td>{detail(form, 'Hookah flavor')}</td>
                   <td>
                     {Array.isArray(form.addons)
                       ? (form.addons.length ? form.addons.join(', ') : 'None')

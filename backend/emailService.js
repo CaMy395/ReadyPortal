@@ -8,7 +8,7 @@ import { submitBrevoEmail } from "./services/brevoEmail.js";
 import fs from "fs";
 import PDFDocument from "pdfkit";
 import QRCode from "qrcode";
-import { awaitsAvailability, isAutomaticQuote } from "./services/intakeAutoQuotes.js";
+import { awaitsAvailability, isAutomaticQuote, isPreparedDraft } from "./services/intakeAutoQuotes.js";
 
 /* =========================================================
    Helpers: formatting
@@ -1151,6 +1151,7 @@ const buildQuoteEmailHtml = (quote) => {
 };
 
 const sendQuoteEmail = async (recipientEmail, quote) => {
+  if (isPreparedDraft(quote)) throw new Error("Prepared draft requires explicit approval before emailing.");
   const transporter = getTransporter("PAY");
   const q = normalizeQuote(quote);
   const awaitingAvailability = awaitsAvailability(q);
@@ -1235,7 +1236,7 @@ const sendIntakeFormEmail = async (formData) => {
     from: sender,
     to: process.env.EMAIL_USER,
     replyTo: formData.email,
-    subject: formData.autoQuoteResult?.status === 'Sent' ? "New Client Intake — Automatic Quote Sent" : "New Client Intake — Quote Review Needed",
+    subject: formData.autoQuoteResult?.status === 'Draft ready' ? "New Client Intake — Draft Awaiting Your Approval" : "New Client Intake — Quote Review Needed",
     html: "",
   };
 
@@ -1298,7 +1299,7 @@ const sendIntakeFormEmail = async (formData) => {
     to: String(formData.email || "").trim(),
     replyTo: process.env.EMAIL_USER,
     subject: "We Received Your Ready Bartending Inquiry",
-    text: `Hi ${formData.fullName || "there"},\n\nWe received your Ready Bartending inquiry. A copy of your submission is included below for your records.\n\n${details.map(([label, value]) => `${label}: ${value || "Not provided"}`).join("\n")}\n\n${formData.autoQuoteResult?.status === 'Sent' ? 'Your standard quote was sent separately. Please wait for us to confirm availability before making payment.' : 'Our team will review your request and follow up with you.'}\n\nReady Bartending LLC.`,
+    text: `Hi ${formData.fullName || "there"},\n\nWe received your Ready Bartending inquiry. A copy of your submission is included below for your records.\n\n${details.map(([label, value]) => `${label}: ${value || "Not provided"}`).join("\n")}\n\nOur team will review your request and follow up with you.\n\nReady Bartending LLC.`,
     html: `<!doctype html>
       <html lang="en">
         <body style="margin:0;padding:0;background:#f4f1f2;font-family:Arial,Helvetica,sans-serif;color:#241f20;">
@@ -1313,7 +1314,7 @@ const sendIntakeFormEmail = async (formData) => {
                 </td></tr>
                 <tr><td style="padding:28px 34px 12px;">
                   <p style="margin:0 0 10px;font-size:17px;">Hi ${answer(formData.fullName, "there")},</p>
-                  <p style="margin:0;color:#665b5e;font-size:14px;line-height:1.65;">Thank you for contacting Ready Bartending. ${formData.autoQuoteResult?.status === 'Sent' ? 'Your standard quote was sent separately. Please wait for us to confirm availability before making payment.' : 'Our team will review your event details and follow up with you.'} Below is a copy of what you submitted for your records.</p>
+                  <p style="margin:0;color:#665b5e;font-size:14px;line-height:1.65;">Thank you for contacting Ready Bartending. Our team will review your event details and follow up with you. Below is a copy of what you submitted for your records.</p>
                 </td></tr>
                 <tr><td style="padding:12px 34px 22px;">
                   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;border:1px solid #eadfe1;border-radius:10px;overflow:hidden;border-collapse:separate;border-spacing:0;">${detailRows}</table>
@@ -1356,6 +1357,8 @@ const sendCraftsFormEmail = async (formData) => {
     subject: "New Crafts and Cocktails Form Submission",
     html: `
       <h3>New Crafts and Cocktails Form Submission</h3>
+      <p><strong>Cocktails selected:</strong> ${escapeEmailHtml((formData.cocktails || []).join(", ") || "Not recorded")}</p>
+      <p><strong>Hookah flavor:</strong> ${escapeEmailHtml(formData.hookahFlavor || "Not selected")}</p>
       <p><strong>Full Name:</strong> ${formData.fullName}</p>
       <p><strong>Email:</strong> ${formData.email}</p>
       <p><strong>Phone:</strong> ${formData.phone}</p>
@@ -1378,7 +1381,7 @@ const sendCraftsFormEmail = async (formData) => {
       <p><strong>How Heard:</strong> ${formData.howHeard}</p>
       <p><strong>Referral:</strong> ${formData.referral || "None"}</p>
       <p><strong>Referral Details:</strong> ${formData.referralDetails || "None"}</p>
-      <p><strong>Additional Comments:</strong> ${formData.additionalComments || "None"}</p>
+      <p><strong>Additional Comments:</strong> ${escapeEmailHtml(formData.additionalComments || "None")}</p>
     `,
   };
 
@@ -1399,6 +1402,8 @@ const sendMixNSipFormEmail = async (formData) => {
     subject: "New Mix N Sip Form Submission",
     html: `
       <h3>New Mix N Sip Form Submission</h3>
+      <p><strong>Cocktails selected:</strong> ${escapeEmailHtml((formData.cocktails || []).join(", ") || "Not recorded")}</p>
+      <p><strong>Hookah flavor:</strong> ${escapeEmailHtml(formData.hookahFlavor || "Not selected")}</p>
       <p><strong>Full Name:</strong> ${formData.fullName}</p>
       <p><strong>Email:</strong> ${formData.email}</p>
       <p><strong>Phone:</strong> ${formData.phone}</p>
@@ -1421,7 +1426,7 @@ const sendMixNSipFormEmail = async (formData) => {
       <p><strong>How Heard:</strong> ${formData.howHeard}</p>
       <p><strong>Referral:</strong> ${formData.referral || "None"}</p>
       <p><strong>Referral Details:</strong> ${formData.referralDetails || "None"}</p>
-      <p><strong>Additional Comments:</strong> ${formData.additionalComments || "None"}</p>
+      <p><strong>Additional Comments:</strong> ${escapeEmailHtml(formData.additionalComments || "None")}</p>
     `,
   };
 

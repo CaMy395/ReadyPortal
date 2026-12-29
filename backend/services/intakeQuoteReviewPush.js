@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 // Durable, bounded deduplication for a public intake form. Keep only a hash
 // of the matching request, not its client details, and use a generic push.
-const reviewStates = new Set(['Review','Delivery unconfirmed']);
+const reviewStates = new Set(['Draft ready','Review','Delivery unconfirmed']);
 const clean = value => typeof value === 'string' ? value.trim().toLowerCase().slice(0,500) : '';
 const safeIntakeId = value => /^[1-9]\d{0,17}$/.test(String(value));
 function fingerprint(form = {}) {
@@ -15,7 +15,7 @@ function fingerprint(form = {}) {
 }
 
 export function quoteReviewNotification(intakeId) {
-  return {title:'Ready quote needs review',body:'A new event inquiry needs your attention. Open Ready Portal to review it.',
+  return {title:'Ready quote needs review',body:'A new event inquiry or prepared draft needs your review. Open Ready Portal.',
     tag:'ready-quote-review-'+intakeId,url:'/admin/intake-forms'};
 }
 

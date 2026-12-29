@@ -1,3 +1,5 @@
+import { CocktailChoices, HookahChoice } from './ExperienceChoices';
+import { hasHookah, validateExperienceChoices } from '../../experienceChoices.mjs';
 import DiscoverySourceOptions from "../DiscoverySourceOptions";
 import { getDiscoveryAttribution } from "../../discoveryAttribution";
 import VenueRequest, { needsElegance } from './VenueRequest';
@@ -35,6 +37,8 @@ const CraftsForm = () => {
     eventType: '',
     guestCount: '1',
     addons: [],
+    cocktails: [],
+    hookahFlavor: '',
     apronTexts: [],
     paymentMethod: 'Square',
     howHeard: '',
@@ -222,6 +226,7 @@ const CraftsForm = () => {
       return {
         ...prev,
         addons: updatedAddons,
+        hookahFlavor: hasHookah(updatedAddons) ? prev.hookahFlavor : '',
         apronTexts: shouldClearApron ? [] : prev.apronTexts
       };
     });
@@ -255,6 +260,8 @@ const CraftsForm = () => {
   const handleSubmit = async (e) => {
     if (e) e.preventDefault();
     if (submitting.current) return;
+    try { validateExperienceChoices(formData, 1); }
+    catch (error) { alert(error.message); return; }
     if (needsElegance(formData) && (!formData.preferredDate || !formData.preferredTime)) {
       alert('Please choose your preferred date and time.');
       return;
@@ -312,6 +319,7 @@ const CraftsForm = () => {
             ? (needsElegance(formData) ? 'Elegance Banquet Hall, Miramar' : READY_BAR_ADDRESS)
             : (formData.eventAddress || ''),
         addons: finalAddons,
+        hookahFlavor: hasHookah(finalAddons) ? formData.hookahFlavor : '',
         apronTexts: (formData.addons || []).some((a) => a.name === 'Take-Home Custom Vinyl Apron')
           ? formData.apronTexts
           : [],
@@ -487,6 +495,8 @@ const CraftsForm = () => {
 
         <p>Each guest will provide their own name and contact details when completing their waiver before participating. Only the organizer contact details and guest count are needed to book.</p>
 
+        <CocktailChoices count={1} value={formData.cocktails} onChange={cocktails => setFormData(prev => ({ ...prev, cocktails }))} />
+
         <label>Would you like any of our add-ons? (Select quantity below)</label>
 
         {Object.keys(addonPrices).map((addon) => {
@@ -523,6 +533,8 @@ const CraftsForm = () => {
             </div>
           );
         })}
+
+        {hasHookah(formData.addons) && <HookahChoice value={formData.hookahFlavor} onChange={hookahFlavor => setFormData(prev => ({ ...prev, hookahFlavor }))} />}
 
         {(formData.addons || []).some((a) => a.name === "Take-Home Custom Vinyl Apron") && (
           <div>

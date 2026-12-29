@@ -1,5 +1,5 @@
 import { API_BASE_URL } from '../../apiConfig';
-import { normalizeQuotePayment, balanceOf } from '../../utils/quotePayments';
+import { normalizeQuotePayment, balanceOf, isDraftQuote } from '../../utils/quotePayments';
 import RowActions from "../RowActions";
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -36,17 +36,18 @@ function ClientBalanceGroup({ group, changeQuote, updateQuote, deleteQuote, send
     </button>
     {open && <div className="quote-detail-wrap"><table className="quote-detail-table"><thead><tr><th>Record</th><th>Event</th><th>Status</th><th>Add payment</th><th>Balance</th><th>Payment date</th><th>Paid</th><th>Actions</th></tr></thead><tbody>{group.records.map((row) => {
       const appointment = row.source === 'appointment';
+      const draft=!appointment && isDraftQuote(row);
       const balanceDue = displayedBalanceOf(row);
       const paidInFull = row.track_balance && balanceDue <= 0.005;
       return <tr key={`${row.source}-${row.id}`}>
-        <td>{appointment ? <span className="booking-record-label"><FaCalendarCheck /> {row.title || 'Appointment'}</span> : <><Link to={`/admin/quote-preview/${row.id}`}>{row.quote_number}</Link>{automatic(row) && <div><small>Auto quote: after verifying availability and final price, save Accepted, then email the quote for payment. Pending sends no payment instructions.</small></div>}</>}</td>
+        <td>{appointment ? <span className="booking-record-label"><FaCalendarCheck /> {row.title || 'Appointment'}</span> : <><Link to={`/admin/quote-preview/${row.id}`}>{row.quote_number}</Link>{automatic(row) && <div><small>{draft?'Internal draft. Review and approve from Quote Preview.':'Reviewed quote: save Accepted after the client accepts, then email for payment.'}</small></div>}</>}</td>
         <td>{row.event_date ? new Date(`${String(row.event_date).slice(0, 10)}T12:00:00`).toLocaleDateString() : 'N/A'}</td>
-        <td>{appointment ? <span className="record-source-pill booking">Booked</span> : <select value={row.status || 'Pending'} onChange={(event) => changeQuote(row.id, 'status', event.target.value)}><option>Pending</option><option>Accepted</option><option>Deposit Paid</option><option>Cancelled</option><option>Confirmed</option></select>}</td>
-        <td>{<input type="number" min="0" step="0.01" value={row.deposit_amount || ''} onChange={(event) => changeQuote(row.id, 'deposit_amount', event.target.value, row.source)} placeholder="0.00" disabled={appointment && paidInFull} />}</td>
+        <td>{appointment ? <span className="record-source-pill booking">Booked</span> : draft ? <strong>Draft — awaiting approval</strong> : <select value={row.status || 'Pending'} onChange={(event) => changeQuote(row.id, 'status', event.target.value)}><option>Pending</option><option>Accepted</option><option>Deposit Paid</option><option>Cancelled</option><option>Confirmed</option></select>}</td>
+        <td>{<input type="number" min="0" step="0.01" value={row.deposit_amount || ''} onChange={(event) => changeQuote(row.id, 'deposit_amount', event.target.value, row.source)} placeholder="0.00" disabled={draft || appointment && paidInFull} />}</td>
         <td className={paidInFull ? 'paid-value' : (row.track_balance || appointment) && balanceDue > 0.005 ? 'due-value' : ''}>{appointment || row.track_balance ? money(balanceDue) : 'Not outstanding'}</td>
-        <td>{<input type="date" value={row.deposit_date || ''} onChange={(event) => changeQuote(row.id, 'deposit_date', event.target.value, row.source)} disabled={paidInFull} />}</td>
+        <td>{<input type="date" value={row.deposit_date || ''} onChange={(event) => changeQuote(row.id, 'deposit_date', event.target.value, row.source)} disabled={draft || paidInFull} />}</td>
         <td><input type="checkbox" checked={paidInFull} readOnly /></td>
-        <td><RowActions label={`Actions for ${row.quote_number || row.id}`}>{appointment ? <><button onClick={() => updateQuote(row)} disabled={savingId === `appointment:${row.id}` || paidInFull}>{savingId === `appointment:${row.id}` ? 'Saving...' : 'Add payment'}</button><Link className="booking-manage-link" to="/admin/scheduling-page" state={{ appointmentId: row.id }}>Manage booking</Link></> : <div className="quote-row-actions"><button onClick={() => updateQuote(row)} disabled={savingId === row.id}>{savingId === row.id ? 'Saving...' : 'Update'}</button><button onClick={() => sendQuote(row)} disabled={sendingId === row.id} title="Email quote">{sendingId === row.id ? 'Sending...' : <FaEnvelope />}</button><button className="danger" onClick={() => deleteQuote(row.id)}>Delete</button></div>}</RowActions></td>
+        <td><RowActions label={`Actions for ${row.quote_number || row.id}`}>{appointment ? <><button onClick={() => updateQuote(row)} disabled={savingId === `appointment:${row.id}` || paidInFull}>{savingId === `appointment:${row.id}` ? 'Saving...' : 'Add payment'}</button><Link className="booking-manage-link" to="/admin/scheduling-page" state={{ appointmentId: row.id }}>Manage booking</Link></> : draft ? <Link to={`/admin/quote-preview/${row.id}`}>Review draft</Link> : <div className="quote-row-actions"><button onClick={() => updateQuote(row)} disabled={savingId === row.id}>{savingId === row.id ? 'Saving...' : 'Update'}</button><button onClick={() => sendQuote(row)} disabled={sendingId === row.id} title="Email quote">{sendingId === row.id ? 'Sending...' : <FaEnvelope />}</button><button className="danger" onClick={() => deleteQuote(row.id)}>Delete</button></div>}</RowActions></td>
       </tr>;
     })}</tbody></table></div>}
   </article>;
@@ -125,6 +126,7 @@ export default function AdminQuotesDashboard() {
       return;
     }
     if (automatic(quote) && quote.status === 'Accepted' && !window.confirm('Have you confirmed availability, final pricing and the client’s request to proceed? Accepted enables payment instructions; it does not confirm a booking.')) return;
+    if (isDraftQuote(quote)) return alert('Review and approve the draft from Quote Preview before recording status or payment.');
     const action = `update:${quote.id}`;
     if (pendingActions.current.has(action)) return;
     pendingActions.current.add(action);
@@ -166,6 +168,7 @@ export default function AdminQuotesDashboard() {
   };
   const deleteQuote = async (id) => { if (!window.confirm('Delete this quote? This cannot be undone.')) return; const response = await fetch(`${apiUrl}/api/quotes/${id}`, { method: 'DELETE' }); if (response.ok) setQuotes((current) => current.filter((row) => row.id !== id)); };
   const sendQuote = async (quote) => {
+    if (isDraftQuote(quote)) return alert('Review and explicitly approve the draft from Quote Preview.');
     if (!quote.client_email) return alert('Cannot send quote: missing client email.');
     if (automatic(quote) && !window.confirm('Email this saved automatic quote? Payment instructions are included only after Accepted is saved (or a payment is recorded).')) return;
     const action = `send:${quote.id}`;

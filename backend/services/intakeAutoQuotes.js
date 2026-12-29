@@ -8,6 +8,7 @@ const isInteger = (value, min, max) => ['string','number'].includes(typeof value
   Number.isInteger(Number(value)) && Number(value) >= min && Number(value) <= max;
 const roundMoney = value => Math.round(value * 100) / 100;
 export const isAutomaticQuote = quote => /^AQ-\d+$/.test(String(quote?.quoteNumber || quote?.quote_number || ''));
+export const isPreparedDraft = quote => isAutomaticQuote(quote) && lower(quote?.status)==='draft';
 export const awaitsAvailability = quote => isAutomaticQuote(quote) && Number(quote?.amount_paid || 0)<=0 && lower(quote?.status)!=='accepted';
 export const validQuoteEmail = value => typeof value === 'string' && value.length <= 254 &&
   /^[A-Z0-9.!#$%&'*+/=?^_\x60{|}~-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)+$/i.test(value.trim());
@@ -171,10 +172,10 @@ export const contactMatches = (client,p) => !!client?.id && lower(client.email)=
 
 // Lazily migrate only the existing intake table and a small, bounded rate-limit
 // table. The base intake submission does not depend on the new schema or mail.
-export function createIntakeAutoQuoter(pool, {publicPackages, quoteCatalog, drivingMiles, sendQuoteEmail,enabled=true}) {
+export function createIntakeAutoQuoter(pool, {publicPackages, quoteCatalog, drivingMiles}) {
   let schema;
   const ready = () => schema ??= pool.query(
-    "ALTER TABLE intake_forms ADD COLUMN IF NOT EXISTS auto_quote_id bigint, ADD COLUMN IF NOT EXISTS auto_quote_status text, ADD COLUMN IF NOT EXISTS auto_quote_reason text;" +
+    "ALTER TABLE intake_forms ADD COLUMN IF NOT EXISTS auto_quote_id bigint, ADD COLUMN IF NOT EXISTS auto_quote_status text, ADD COLUMN IF NOT EXISTS auto_quote_reason text, ADD COLUMN IF NOT EXISTS auto_quote_attempted_at timestamptz;" +
     "CREATE TABLE IF NOT EXISTS intake_auto_quote_limits (scope text NOT NULL, hour timestamptz NOT NULL, requests integer NOT NULL, PRIMARY KEY(scope,hour));"
   ).catch(err=>{schema=undefined;throw err;});
   const mark = (id,status,reason) => pool.query('UPDATE intake_forms SET auto_quote_status=$2, auto_quote_reason=$3 WHERE id=$1',[id,status,reason||null]);
@@ -192,15 +193,14 @@ export function createIntakeAutoQuoter(pool, {publicPackages, quoteCatalog, driv
       const prior=await pool.query('SELECT auto_quote_id,auto_quote_status,auto_quote_reason FROM intake_forms WHERE id=$1',[intakeId]);
       if (prior.rows[0]?.auto_quote_id) return {status:prior.rows[0].auto_quote_status||'Delivery unconfirmed',reason:prior.rows[0].auto_quote_reason||'Check linked quote',quoteNumber:'AQ-'+intakeId};
       const reject=async reason=>{await mark(intakeId,'Review',reason);return review(reason);};
-      if (!enabled) return reject('Automatic quotes disabled; review inquiry');
       if (!contactMatches(client,form)) return reject('Contact differs from existing client details');
       let plan=planIntakeQuote(form,{publicPackages,quoteCatalog});
       if (plan.status!=='Verify travel') return reject(plan.reason);
-      await pool.query("UPDATE intake_forms SET auto_quote_status='Checking pricing',auto_quote_reason='Automatic quote check in progress; refresh before drafting' WHERE id=$1 AND auto_quote_id IS NULL",[intakeId]);
+      await pool.query("UPDATE intake_forms SET auto_quote_status='Checking pricing',auto_quote_reason='Draft pricing check in progress; refresh before reviewing' WHERE id=$1 AND auto_quote_id IS NULL",[intakeId]);
       // Also cap distance lookups before invoking the provider. Delete expired
       // rate-limit buckets to keep the table bounded.
       await pool.query("DELETE FROM intake_auto_quote_limits WHERE hour < now()-interval '2 days'");
-      if (!await reserveAllowance('all',40) || !await reserveAllowance('email:'+digest(lower(form.email)),3)) return reject('Automatic quote allowance reached; review inquiry');
+      if (!await reserveAllowance('all',40) || !await reserveAllowance('email:'+digest(lower(form.email)),3)) return reject('Draft preparation allowance reached; review inquiry');
       const origin='1030 NW 200th Terrace, Miami, FL 33169';
       let miles;
       try {
@@ -212,7 +212,7 @@ export function createIntakeAutoQuoter(pool, {publicPackages, quoteCatalog, driv
       const db=await pool.connect();
       try {
         await db.query('BEGIN');
-        // Serialize same-recipient reservations across processes; one pending quote
+        // Serialize same-recipient reservations across processes; one internal draft
         // per recipient/event date, even if a retry changes add-ons or event time.
         await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',['intake-autoquote:'+lower(form.email)]);
         const state=await db.query('SELECT auto_quote_id,auto_quote_status,auto_quote_reason FROM intake_forms WHERE id=$1 FOR UPDATE',[intakeId]);
@@ -230,12 +230,12 @@ export function createIntakeAutoQuoter(pool, {publicPackages, quoteCatalog, driv
         const date=easternDate(new Date());
         const inserted=await db.query(
           "INSERT INTO quotes(client_id,date,total_amount,status,quote_number,client_name,client_email,client_phone,event_date,event_time,location,items,deposit_amount,paid_in_full) "+
-          "VALUES($1,$2,$3,'Pending',$4,$5,$6,$7,$8,$9,$10,$11,0,false) RETURNING id",
+          "VALUES($1,$2,$3,'Draft',$4,$5,$6,$7,$8,$9,$10,$11,0,false) RETURNING id",
           [client.id,date,plan.total,quoteNumber,clean(form.fullName),lower(form.email),clean(form.phone),form.date,form.time,form.eventLocation,JSON.stringify(plan.lines)]);
         quote={ id:inserted.rows[0].id, quoteNumber,quoteDate:date,clientName:clean(form.fullName),clientEmail:lower(form.email),
           clientPhone:clean(form.phone),eventDate:form.date,eventTime:form.time,location:form.eventLocation,items:plan.lines,total_amount:plan.total,
-          status:'Pending',deposit_amount:0,paid_in_full:false,amount_paid:0,balance_due:plan.total };
-        await db.query("UPDATE intake_forms SET auto_quote_id=$2,auto_quote_status='Delivery unconfirmed',auto_quote_reason='Check the saved quote before resending' WHERE id=$1",
+          status:'Draft',deposit_amount:0,paid_in_full:false,amount_paid:0,balance_due:0 };
+        await db.query("UPDATE intake_forms SET auto_quote_id=$2,auto_quote_status='Draft ready',auto_quote_reason='Internal draft ready for pricing and availability review; nothing sent to client' WHERE id=$1",
           [intakeId,quote.id]);
         await db.query('COMMIT');
       } catch(error) {
@@ -243,22 +243,15 @@ export function createIntakeAutoQuoter(pool, {publicPackages, quoteCatalog, driv
         throw error;
       } finally { db.release(); }
 
-      // At most one automatic SMTP attempt, after durable commit. A crash or
-      // uncertain SMTP result remains visible for review; do not auto-retry.
-      try {
-        await sendQuoteEmail(quote.clientEmail,quote);
-        await mark(intakeId,'Sent','Quote emailed; availability and booking still pending');
-        return {status:'Sent',reason:'Quote emailed; availability and booking still pending',quoteNumber:quote.quoteNumber};
-      } catch {
-        await mark(intakeId,'Delivery unconfirmed','Check the saved quote and resend manually if needed').catch(()=>{});
-        return {status:'Delivery unconfirmed',reason:'Check the saved quote and resend manually if needed',quoteNumber:quote.quoteNumber};
-      }
+      // A public inquiry must never send a quote. Only the authenticated,
+      // explicit owner review/send action may release a prepared draft.
+      return {status:'Draft ready',reason:'Internal draft ready for pricing and availability review; nothing sent to client',quoteNumber:quote.quoteNumber};
     } catch(error) {
       console.error('Automatic intake quote:',error.code||error.name);
-      const reason=quote?'Check the saved quote and email delivery before retrying':'Automatic quote could not be prepared; review this inquiry';
-      await mark(intakeId,quote?'Delivery unconfirmed':'Review',reason).catch(()=>{});
-      return {status:quote?'Delivery unconfirmed':'Review',reason};
+      const reason=quote?'Check whether the internal draft was saved before creating another':'Draft could not be prepared; review this inquiry';
+      await mark(intakeId,'Review',reason).catch(()=>{});
+      return {status:'Review',reason};
     }
   }
-  return {process};
+  return {process,ready};
 }

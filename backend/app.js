@@ -1,3 +1,4 @@
+import { validateExperienceChoices, hasHookah } from '../frontend/src/experienceChoices.mjs';
 import publicDiscoveryRouter from './routes/publicDiscovery.js';
 import { marketingAttribution, marketingEventId, reportedSource, validMarketingEventDate } from './services/marketingAttribution.js';
 import marketingRouter from './routes/marketing.js';
@@ -36,7 +37,8 @@ import appointmentTypes from '../frontend/src/data/appointmentTypes.json' with {
 import assistantRouter from './routes/assistant.js';
 import quoteServiceCatalog from '../frontend/src/data/predefinedItems.json' with { type: 'json' };
 import eventPackagePrices from '../frontend/src/data/eventPackagePrices.json' with { type: 'json' };
-import { createIntakeAutoQuoter, validQuoteEmail } from './services/intakeAutoQuotes.js';
+import { createIntakeAutoQuoter, validQuoteEmail, isPreparedDraft, isAutomaticQuote } from './services/intakeAutoQuotes.js';
+import { createDraftApprovalService, draftCanEdit } from './services/draftQuoteApproval.js';
 import { createIntakeQuoteReviewNotifier } from './services/intakeQuoteReviewPush.js';
 import plaidAccountingRouter, { syncAllPlaidItems } from './routes/plaidAccounting.js';
 import cron from "node-cron";
@@ -3886,7 +3888,7 @@ app.get("/api/admin/staff-with-ratings", async (req, res) => {
 
 app.post('/api/admin/recalculate-totals', async (req, res) => {
   try {
-    const quotesRes = await pool.query('SELECT * FROM quotes');
+    const quotesRes = await pool.query("SELECT * FROM quotes WHERE NOT (COALESCE(quote_number,'') LIKE 'AQ-%' AND status='Draft')");
     const quotes = quotesRes.rows;
 
     for (const quote of quotes) {
@@ -3901,7 +3903,7 @@ app.post('/api/admin/recalculate-totals', async (req, res) => {
         return sum + (quantity * price);
       }, 0);
 
-      await pool.query('UPDATE quotes SET total_amount = $1 WHERE id = $2', [
+      await pool.query("UPDATE quotes SET total_amount = $1 WHERE id = $2 AND NOT (COALESCE(quote_number,'') LIKE 'AQ-%' AND status='Draft')", [
         recalculatedTotal.toFixed(2),
         quote.id,
       ]);
@@ -3955,6 +3957,7 @@ app.post('/api/send-quote-email', async (req, res) => {
     }
 
     const dbQuote = result.rows[0];
+    if (isPreparedDraft(dbQuote)) return res.status(409).json({error:'Review and approve this draft from Quote Preview before it can be emailed.'});
 
     if (typeof dbQuote.items === 'string') {
       dbQuote.items = JSON.parse(dbQuote.items);
@@ -7986,9 +7989,9 @@ app.get('/api/quotes', async (req, res) => {
     const result = await pool.query(`
       SELECT 
         q.*,
-        c.full_name AS client_name,
-        c.email AS client_email,
-        c.phone AS client_phone,
+        CASE WHEN q.quote_number LIKE 'AQ-%' THEN q.client_name ELSE c.full_name END AS client_name,
+        CASE WHEN q.quote_number LIKE 'AQ-%' THEN q.client_email ELSE c.email END AS client_email,
+        CASE WHEN q.quote_number LIKE 'AQ-%' THEN q.client_phone ELSE c.phone END AS client_phone,
 
         COALESCE(
           json_agg(qp.* ORDER BY qp.payment_date DESC)
@@ -7998,10 +8001,10 @@ app.get('/api/quotes', async (req, res) => {
 
         ${quoteAmountPaidSQL} AS amount_paid,
 
-        GREATEST(
+        CASE WHEN q.quote_number LIKE 'AQ-%' AND q.status='Draft' THEN 0 ELSE GREATEST(
           COALESCE(q.total_amount, 0) - (${quoteAmountPaidSQL}),
           0
-        ) AS balance_due
+        ) END AS balance_due
 
       FROM quotes q
       LEFT JOIN clients c ON q.client_id = c.id
@@ -8027,9 +8030,9 @@ app.get('/api/quotes/:id', async (req, res) => {
     const result = await pool.query(`
       SELECT 
         q.*,
-        c.full_name AS client_name,
-        c.email AS client_email,
-        c.phone AS client_phone,
+        CASE WHEN q.quote_number LIKE 'AQ-%' THEN q.client_name ELSE c.full_name END AS client_name,
+        CASE WHEN q.quote_number LIKE 'AQ-%' THEN q.client_email ELSE c.email END AS client_email,
+        CASE WHEN q.quote_number LIKE 'AQ-%' THEN q.client_phone ELSE c.phone END AS client_phone,
 
         COALESCE(
           json_agg(qp.* ORDER BY qp.payment_date DESC)
@@ -8039,10 +8042,10 @@ app.get('/api/quotes/:id', async (req, res) => {
 
         ${quoteAmountPaidSQL} AS amount_paid,
 
-        GREATEST(
+        CASE WHEN q.quote_number LIKE 'AQ-%' AND q.status='Draft' THEN 0 ELSE GREATEST(
           COALESCE(q.total_amount, 0) - (${quoteAmountPaidSQL}),
           0
-        ) AS balance_due
+        ) END AS balance_due
 
       FROM quotes q
       LEFT JOIN clients c ON q.client_id = c.id
@@ -8063,7 +8066,8 @@ app.get('/api/quotes/:id', async (req, res) => {
       quote.items = JSON.parse(quote.items);
     }
 
-    res.json(quote);
+    const review = await draftApproval.getReview(quote);
+    res.json({...quote,...review});
   } catch (error) {
     console.error('Error fetching quote:', error);
     res.status(500).json({ error: 'Internal Server Error' });
@@ -8073,6 +8077,25 @@ app.get('/api/quotes/:id', async (req, res) => {
 
 // Add a new quote
 // POST endpoint to create a new quote
+const draftApproval = createDraftApprovalService(pool,{sendQuoteEmail});
+app.post('/api/quotes/:id/approve-send', async (req,res) => {
+  try {
+    const result=await draftApproval.approveAndSend(req.params.id,req.body);
+    return res.json(result);
+  } catch(error) {
+    console.error('Draft approval:',error.code||error.name);
+    return res.status(error.status||500).json({error:error.status?error.message:'Unable to confirm review or delivery. Refresh before trying again.'});
+  }
+});
+
+app.post('/api/quotes/:id/reconcile-sent', async (req,res) => {
+  try {
+    return res.json(await draftApproval.resolveSent(req.params.id,req.body));
+  } catch(error) {
+    return res.status(error.status||500).json({error:error.status?error.message:'Unable to confirm saved status. Refresh before trying again.'});
+  }
+});
+
 app.post('/api/quotes', async (req, res) => {
   const {
     client_id,
@@ -8089,6 +8112,7 @@ app.post('/api/quotes', async (req, res) => {
     location
   } = req.body;
 
+  if (isAutomaticQuote({quote_number})) return res.status(400).json({error:'AQ identifiers are reserved for prepared intake drafts.'});
   if (!client_id || !quoteDate || !total_amount || !quote_number) {
     return res.status(400).json({ error: 'Missing required fields' });
   }
@@ -8174,7 +8198,7 @@ app.post("/api/quotes/:id/payments", async (req, res) => {
       LEFT JOIN clients c
         ON q.client_id = c.id
       WHERE q.id = $1
-      LIMIT 1
+      LIMIT 1 FOR UPDATE OF q
       `,
       [id]
     );
@@ -8189,6 +8213,10 @@ app.post("/api/quotes/:id/payments", async (req, res) => {
     }
 
     const quote = quoteResult.rows[0];
+    if (isPreparedDraft(quote)) {
+      await client.query('ROLLBACK'); transactionStarted=false;
+      return res.status(409).json({error:'Approve and send this draft before recording payment.'});
+    }
 
     const paymentResult = await client.query(
       `
@@ -8570,9 +8598,9 @@ app.patch('/api/quotes/:id', async (req, res) => {
 
     // 1) Fetch existing quote to detect transition
     const beforeRes = await client.query(
-      `SELECT id, quote_number, client_name, client_email, total_amount, paid_in_full
+      `SELECT id, quote_number, client_id, client_name, client_email, client_phone, status, total_amount, paid_in_full
        FROM quotes
-       WHERE id = $1`,
+       WHERE id = $1 FOR UPDATE`,
       [id]
     );
 
@@ -8586,6 +8614,24 @@ app.patch('/api/quotes/:id', async (req, res) => {
     if (/^AQ-\d+$/.test(String(before.quote_number)) && Object.hasOwn(payload,'quote_number') && payload.quote_number !== before.quote_number) {
       await client.query('ROLLBACK');
       return res.status(400).json({error:'Automatic quote identifiers cannot be changed.'});
+    }
+    if (isPreparedDraft(before)) {
+      const state=await client.query('SELECT auto_quote_status,auto_quote_attempted_at FROM intake_forms WHERE auto_quote_id=$1 FOR UPDATE',[id]);
+      if (state.rows.length!==1 || !draftCanEdit(state.rows[0])) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({error:'The draft is being sent or its delivery is uncertain. Check your Sent mailbox before further changes.'});
+      }
+      if ((Object.hasOwn(payload,'status') && payload.status!=='Draft') ||
+          Number(payload.deposit_amount||0)!==0 || payload.deposit_date || payload.paid_in_full===true ||
+          ['client_id','clientName','clientEmail','clientPhone'].some(key=>Object.hasOwn(payload,key)&&
+            String(payload[key]??'')!==String(before[{client_id:'client_id',clientName:'client_name',clientEmail:'client_email',clientPhone:'client_phone'}[key]]??''))) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({error:'Draft status, recipient and payment fields are locked until approval.'});
+      }
+      // Preserve unit price for other quote tools while line totals remain
+      // editable; approval validates the total and every line.
+      if (Array.isArray(payload.items)) payload.items=payload.items.map(item=>({...item,unitPrice:Number(item.quantity)>0?Number(item.amount)/Number(item.quantity):0}));
+      payload.status='Draft';payload.deposit_amount=0;payload.deposit_date=null;payload.paid_in_full=false;
     }
     // The edit form can carry an outdated paid flag after adding a service.
     // Reconcile with existing payment rows, without recording new income.
@@ -8723,14 +8769,16 @@ app.patch('/api/quotes/:id/status', async (req, res) => {
 
   try {
     // 1. Update the quote
-    await pool.query(`
+    const updateStatus=await pool.query(`
       UPDATE quotes
       SET status = $1,
           deposit_amount = $2,
           deposit_date = $3,
           paid_in_full = $4
-      WHERE id = $5
+      WHERE id = $5 AND NOT (COALESCE(quote_number,'') LIKE 'AQ-%' AND status='Draft')
+      RETURNING id
     `, [status, deposit_amount || null, deposit_date || null, paid_in_full || false, id]);
+    if (!updateStatus.rowCount) return res.status(409).json({error:'Draft status may only change through explicit approval.'});
 
     // 2. Fetch updated quote + client info
     const quoteRes = await pool.query(`
@@ -8788,7 +8836,8 @@ app.patch('/api/quotes/:id/status', async (req, res) => {
 app.delete('/api/quotes/:id', async (req, res) => {
     const { id } = req.params;
     try {
-        await pool.query('DELETE FROM Quotes WHERE id = $1', [id]);
+        const result=await pool.query("DELETE FROM Quotes WHERE id = $1 AND NOT (COALESCE(quote_number,'') LIKE 'AQ-%' AND status='Draft') RETURNING id", [id]);
+        if (!result.rowCount) return res.status(409).json({error:'Prepared drafts are retained for review. Leave the draft unsent unless you approve it.'});
         res.sendStatus(204);
     } catch (error) {
         console.error('Error deleting quote:', error);
@@ -11951,9 +12000,7 @@ app.delete('/api/schedule/block', async (req, res) => {
 
 const intakeAutoQuoter = createIntakeAutoQuoter(pool, {
   publicPackages: eventPackagePrices, quoteCatalog: quoteServiceCatalog,
-  enabled: process.env.INTAKE_AUTO_QUOTES_ENABLED !== 'false',
   drivingMiles: (origin,destination) => getDrivingMiles(origin,destination,8000),
-  sendQuoteEmail,
 });
 
 const quoteReviewPush = createIntakeQuoteReviewNotifier(pool, {
@@ -12104,7 +12151,10 @@ app.post('/api/intake-form', async (req, res) => {
     return [String(raw).trim()];
   };
 
-  const addonsTextArray = normalizeAddonsToTextArray(addons);
+  let experienceChoices;
+  try { experienceChoices = validateExperienceChoices(req.body); }
+  catch (error) { return res.status(400).json({ error: error.message }); }
+  const addonsTextArray = normalizeAddonsToTextArray(addons).map(name => hasHookah([name]) ? name + ' — flavor: ' + experienceChoices.hookahFlavor : name);
 
   // ✅ Server-side validation: Event Staffing requires at least one staff selection
   const staffRegex = /(bartender|server|bar\s*back|barback|help\s*staff|support\s*staff)/i;
@@ -12228,7 +12278,7 @@ app.post('/api/intake-form', async (req, res) => {
       .then((autoQuoteResult) => {
         // Review alerts are independent of the existing email acknowledgment;
         // push failure must never interfere with intake or email delivery.
-        if (['Review','Delivery unconfirmed'].includes(autoQuoteResult?.status)) {
+        if (['Draft ready','Review','Delivery unconfirmed'].includes(autoQuoteResult?.status)) {
           Promise.resolve().then(() => quoteReviewPush.notify({intakeId:savedIntake.rows[0].id,form:autoInput,quoteResult:autoQuoteResult}))
             .catch(error => console.error('Quote review push:',error.code||error.name));
         }
@@ -12293,6 +12343,9 @@ app.post('/api/intake-form', async (req, res) => {
 
 // Route to handle Craft Cocktails form submission
 app.post('/api/craft-cocktails', async (req, res) => {
+  let experienceChoices;
+  try { experienceChoices = validateExperienceChoices(req.body, 1); }
+  catch (error) { return res.status(400).json({ error: error.message }); }
   const {
     fullName,
     email,
@@ -12333,6 +12386,8 @@ app.post('/api/craft-cocktails', async (req, res) => {
   }).filter(Boolean);
 
   const finalAdditionalComments = [
+    'Cocktails selected: ' + experienceChoices.cocktails.join(', '),
+    'Hookah flavor: ' + (experienceChoices.hookahFlavor || 'Not selected'),
     additionalComments,
     venuePending ? 'Booking Status: Pending venue confirmation' : 'Booking Status: Inquiry — scheduling and payment incomplete',
     req.body.preferredDate ? 'Preferred Date: ' + req.body.preferredDate : null,
@@ -12399,6 +12454,8 @@ app.post('/api/craft-cocktails', async (req, res) => {
 
     try {
       await sendCraftsFormEmail({
+        cocktails: experienceChoices.cocktails,
+        hookahFlavor: experienceChoices.hookahFlavor,
         fullName,
         email,
         phone,
@@ -12435,6 +12492,9 @@ app.post('/api/craft-cocktails', async (req, res) => {
 
 // Route to handle Mix N' Sip form submission
 app.post('/api/mix-n-sip', async (req, res) => {
+  let experienceChoices;
+  try { experienceChoices = validateExperienceChoices(req.body, 3); }
+  catch (error) { return res.status(400).json({ error: error.message }); }
   const {
     fullName,
     email,
@@ -12476,6 +12536,8 @@ app.post('/api/mix-n-sip', async (req, res) => {
   }).filter(Boolean);
 
   const finalAdditionalComments = [
+    'Cocktails selected: ' + experienceChoices.cocktails.join(', '),
+    'Hookah flavor: ' + (experienceChoices.hookahFlavor || 'Not selected'),
     additionalComments,
     venuePending ? 'Booking Status: Pending venue confirmation' : 'Booking Status: Inquiry — scheduling and payment incomplete',
     req.body.preferredDate ? 'Preferred Date: ' + req.body.preferredDate : null,
@@ -12579,6 +12641,8 @@ for (const guest of guestDetails) {
     // Send notification email
     try {
       await sendMixNSipFormEmail({
+        cocktails: experienceChoices.cocktails,
+        hookahFlavor: experienceChoices.hookahFlavor,
         fullName,
         email,
         phone,
@@ -13656,7 +13720,7 @@ app.get('/api/client-history/:clientId', async (req, res) => {
             `SELECT q.id, q.quote_number, q.date, q.event_date, q.event_time,
                     q.location, q.total_amount, q.status, q.items,
                     COALESCE(SUM(qp.amount), 0) AS amount_paid,
-                    GREATEST(COALESCE(q.total_amount, 0) - COALESCE(SUM(qp.amount), 0), 0) AS balance_due,
+                    CASE WHEN q.quote_number LIKE 'AQ-%' AND q.status='Draft' THEN 0 ELSE GREATEST(COALESCE(q.total_amount, 0) - COALESCE(SUM(qp.amount), 0), 0) END AS balance_due,
                     COALESCE(
                       json_agg(qp ORDER BY qp.payment_date DESC)
                         FILTER (WHERE qp.id IS NOT NULL),

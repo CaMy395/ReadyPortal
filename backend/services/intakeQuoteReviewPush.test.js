@@ -20,10 +20,11 @@ function fixture({sendFails=false,claimFails=false}={}) {
 const form={email:'private@example.invalid',date:'2027-02-10',time:'17:00',eventLocation:'Private home address',
   service:'Event Staffing',guestCount:'25',eventDuration:'4',addons:[{key:'bartender',qty:1}],additionalComments:'Private details'};
 const call=(notifier,intakeId,status='Review',patch={})=>notifier.notify({intakeId,form:{...form,...patch},quoteResult:{status,reason:'private client reason'}});
-test('only manual quote review and uncertain delivery push generic content after durable claim',async()=>{
+test('prepared drafts, manual review and uncertain delivery push generic content after durable claim',async()=>{
   const f=fixture();
   assert.equal(await call(f.notifier,1,'Sent'),0);assert.equal(f.queries.length,0);
-  assert.equal(await call(f.notifier,2),1);
+  assert.equal(await call(f.notifier,2,'Draft ready'),1);
+  assert.equal(await call(f.notifier,4,'Review',{time:'19:00'}),1);
   assert.equal(await call(f.notifier,3,'Delivery unconfirmed',{time:'18:00'}),1);
   const payload=quoteReviewNotification(2);
   assert.deepEqual(f.sent[0],payload);

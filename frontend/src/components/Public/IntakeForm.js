@@ -1,3 +1,5 @@
+import { HookahChoice } from './ExperienceChoices';
+import { hasHookah, validateExperienceChoices } from '../../experienceChoices.mjs';
 import DiscoverySourceOptions from "../DiscoverySourceOptions";
 import { getDiscoveryAttribution } from "../../discoveryAttribution";
 import React, { useState, useEffect, useMemo } from 'react';
@@ -230,6 +232,7 @@ const IntakeForm = () => {
     indoorsEvent: '',
     budget: '',
     addons: [],
+    hookahFlavor: '',
     howHeard: '',
     referral: '',
     referralDetails: '',
@@ -287,6 +290,8 @@ const IntakeForm = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (isSubmitting) return;
+    try { validateExperienceChoices(formData); }
+    catch (error) { alert(error.message); return; }
 
     setIsSubmitting(true);
 
@@ -418,6 +423,7 @@ const IntakeForm = () => {
         indoorsEvent: '',
         budget: '',
         addons: [],
+        hookahFlavor: '',
         howHeard: '',
         referral: '',
         referralDetails: '',
@@ -786,10 +792,12 @@ const IntakeForm = () => {
           <AddonsPicker
             service={formData.service || formData.eventType}
             addons={formData.addons}
-            setAddons={(next) => setFormData((prev) => ({ ...prev, addons: next }))}
+            setAddons={(next) => setFormData((prev) => ({ ...prev, addons: next, hookahFlavor: hasHookah(next) ? prev.hookahFlavor : '' }))}
             required
           />
         </label>
+
+        {hasHookah(formData.addons) && <HookahChoice value={formData.hookahFlavor} onChange={hookahFlavor => setFormData(prev => ({ ...prev, hookahFlavor }))} />}
 
         {requiresBarTransportAnswer && <label>
           Do you need the mobile bar dropped off and picked up separately from your service? *
@@ -858,7 +866,7 @@ const IntakeForm = () => {
         </label>
 
         <p id="event-quote-next-steps" style={{ marginTop: 16 }}>
-          Standard requests may receive an automatic quote by email. Custom requests and fees that need checking are reviewed by our team. A quote is not a booking: wait for availability confirmation and payment instructions before paying.
+          Our team reviews every request, checks pricing and availability, then sends an approved quote. Submitting this form does not reserve a date. Please wait for our confirmation before paying.
         </p>
         <button type="submit" disabled={isSubmitting} aria-describedby="event-quote-next-steps">
           {isSubmitting ? 'Submitting...' : 'Submit'}
