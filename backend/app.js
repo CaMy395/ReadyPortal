@@ -35,6 +35,8 @@ import http from 'http';
 import appointmentTypes from '../frontend/src/data/appointmentTypes.json' with { type: 'json' };
 import assistantRouter from './routes/assistant.js';
 import quoteServiceCatalog from '../frontend/src/data/predefinedItems.json' with { type: 'json' };
+import eventPackagePrices from '../frontend/src/data/eventPackagePrices.json' with { type: 'json' };
+import { createIntakeAutoQuoter, validQuoteEmail } from './services/intakeAutoQuotes.js';
 import plaidAccountingRouter, { syncAllPlaidItems } from './routes/plaidAccounting.js';
 import cron from "node-cron";
 import { generateTrainingCertificatePDF } from "./services/trainingCertificateService.js";
@@ -967,7 +969,7 @@ async function upsertClient({ fullName, email, phone }, db = pool) {
 // =======================================
 // 🚗 Driving Distance Helper (Google Maps)
 // =======================================
-const getDrivingMiles = async (origin, destination) => {
+const getDrivingMiles = async (origin, destination, timeoutMs) => {
   if (!origin || !destination) {
     throw new Error('Origin and destination are required for mileage calculation');
   }
@@ -984,7 +986,7 @@ const getDrivingMiles = async (origin, destination) => {
     destination
   )}&mode=driving&units=imperial&key=${apiKey}`;
 
-  const response = await fetch(url);
+  const response = await fetch(url, timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : undefined);
   const data = await response.json();
 
   if (
@@ -3959,6 +3961,9 @@ app.post('/api/send-quote-email', async (req, res) => {
 
 
     await sendQuoteEmail(email, dbQuote);
+    if (/^AQ-\d+$/.test(String(dbQuote.quote_number)) && String(email).trim().toLowerCase()===String(dbQuote.client_email).trim().toLowerCase()) {
+      await pool.query("UPDATE intake_forms SET auto_quote_status='Sent',auto_quote_reason='Saved quote emailed by Ready' WHERE auto_quote_id=$1",[dbQuote.id]).catch(err=>console.error('Automatic quote delivery status:',err.code||err.name));
+    }
 
     res.status(200).send('Quote email sent successfully!');
   } catch (error) {
@@ -11939,6 +11944,13 @@ app.delete('/api/schedule/block', async (req, res) => {
 
 // ✅ Intake Form Submission Route (FULL — paste as-is)
 
+const intakeAutoQuoter = createIntakeAutoQuoter(pool, {
+  publicPackages: eventPackagePrices, quoteCatalog: quoteServiceCatalog,
+  enabled: process.env.INTAKE_AUTO_QUOTES_ENABLED !== 'false',
+  drivingMiles: (origin,destination) => getDrivingMiles(origin,destination,8000),
+  sendQuoteEmail,
+});
+
 app.post('/api/intake-form', async (req, res) => {
   const {
     fullName,
@@ -12011,6 +12023,12 @@ app.post('/api/intake-form', async (req, res) => {
       error: 'Missing required fields',
       missing: requiredMissing,
     });
+  }
+
+  // A single valid recipient is required for any inquiry or quote email.
+  if (!validQuoteEmail(email) || (req.body?.confirmEmail !== undefined &&
+      String(req.body.confirmEmail).trim().toLowerCase() !== String(email).trim().toLowerCase())) {
+    return res.status(400).json({error:'Please enter and confirm one valid email address.'});
   }
 
   const cleanStreet = String(eventStreet || '').trim();
@@ -12104,7 +12122,7 @@ app.post('/api/intake-form', async (req, res) => {
 
     // ✅ Insert Client if not exists
     // NOTE: email is unique, so ON CONFLICT works
-    await upsertClient({
+    const intakeClient = await upsertClient({
       fullName: String(fullName).trim(),
       email: cleanEmail,
       phone: cleanPhone,
@@ -12140,10 +12158,12 @@ app.post('/api/intake-form', async (req, res) => {
       ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
        $12, $13, $14, $15, $16::TEXT[], $17, $18, $19,
        $20, $21, $22, $23, $24, $25, $26, $27,
-       $28, $29, $30, $31, $32::TEXT[], $33, $34, $35, $36, $37);
+       $28, $29, $30, $31, $32::TEXT[], $33, $34, $35, $36, $37) RETURNING id;
     `;
 
-    await db.query(intakeFormQuery, [
+    const transportAnswer = {yes:'Separate mobile bar drop-off / pickup requested',no:'Mobile bar delivered with service',unsure:'Mobile bar transport needs confirmation'}[req.body?.separateBarTransport];
+    const savedComments = [String(additionalComments || '').trim(),typeof transportAnswer==='string'?transportAnswer:''].filter(Boolean).join('\n');
+    const savedIntake = await db.query(intakeFormQuery, [
       String(fullName).trim(),
       cleanEmail,
       cleanPhone,
@@ -12179,7 +12199,7 @@ app.post('/api/intake-form', async (req, res) => {
       String(howHeard || '').trim() || null,
       String(referral || '').trim() || null,
       String(referralDetails || '').trim() || null,
-      String(additionalComments || '').trim() || null,
+      savedComments || null,
       marketingAttribution(req.body.attribution),
     ]);
 
@@ -12188,10 +12208,17 @@ app.post('/api/intake-form', async (req, res) => {
     if (emailCampaignOptIn === true) {
       subscribers.request(cleanEmail, 'Inquiry form').catch(error => console.error('Inquiry email confirmation:',error.code || error.name));
     }
-    // ✅ Send email (non-blocking)
+    // Only new, complete standard requests qualify. This is intentionally after
+    // the original intake transaction commits, so a pricing or delivery problem
+    // never loses the customer's inquiry. The saved quote is Pending and unpaid.
+    const autoInput = {...req.body, email:cleanEmail, phone:cleanPhone, eventLocation:cleanEventLocation,
+      eventStreet:cleanStreet,eventCity:cleanCity,eventState:cleanState,eventZip:cleanZip,addressTbd:isAddressTbd};
     Promise.resolve()
-      .then(() =>
+      .then(() => intakeAutoQuoter.process({intakeId:savedIntake.rows[0].id,client:intakeClient,form:autoInput}))
+      .catch(() => ({status:'Review',reason:'Automatic quote check failed; review this inquiry'}))
+      .then((autoQuoteResult) =>
         sendIntakeFormEmail({
+          autoQuoteResult,
           fullName,
           email,
           phone,
@@ -12227,7 +12254,7 @@ app.post('/api/intake-form', async (req, res) => {
           howHeard,
           referral,
           referralDetails,
-          additionalComments,
+          additionalComments: savedComments,
           service,
           smsOptIn: optedIn,
         })

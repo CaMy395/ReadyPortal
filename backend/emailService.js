@@ -756,6 +756,7 @@ if (typeof payments === "string") {
 const generateQuotePDF = (quote) =>
   new Promise((resolve, reject) => {
     const q = normalizeQuote(quote);
+    const awaitingAvailability = /^AQ-\d+$/.test(String(q.quoteNumber)) && Number(q.amount_paid || 0) <= 0;
     const doc = new PDFDocument({
       size: "LETTER",
       margin: 42,
@@ -983,7 +984,7 @@ const generateQuotePDF = (quote) =>
     doc.moveTo(totalsX + 16, totalsY + 58).lineTo(totalsX + totalsWidth - 16, totalsY + 58)
       .lineWidth(0.8).stroke(colors.line);
     totalLine(
-      remaining <= 0 ? "PAYMENT STATUS" : "BALANCE DUE",
+      remaining <= 0 ? "PAYMENT STATUS" : awaitingAvailability ? "IF BOOKED" : "BALANCE DUE",
       remaining <= 0 ? "PAID IN FULL" : money(remaining),
       totalsY + 69,
       true,
@@ -993,6 +994,7 @@ const generateQuotePDF = (quote) =>
 
     // Terms and payment details
     const terms = [
+      ...(awaitingAvailability ? ["This automated quote is subject to Ready Bartending confirming availability, event details and any applicable special fees. This quote does not hold your date. Please wait for our confirmation before making payment."] : []),
       "Quotes are valid for 7 days unless otherwise stated.",
       "Deposit to secure date: 25% of total (minimum $100). Deposit is non-refundable unless invoice states otherwise.",
       "Remaining balance is due no later than 7 days before the event start time, unless paid in full.",
@@ -1019,14 +1021,19 @@ const generateQuotePDF = (quote) =>
     doc.roundedRect(left, paymentY, contentWidth, 56, 8).fill(colors.dark);
     doc.font("Helvetica-Bold").fontSize(8).fillColor(colors.gold)
       .text("PAYMENT OPTIONS", left + 16, paymentY + 12, { characterSpacing: 1 });
-    doc.font("Helvetica-Bold").fontSize(9).fillColor(colors.white)
-      .text("Square", left + 16, paymentY + 30);
-    doc.font("Helvetica").fontSize(8).fillColor("#E7DDE0")
-      .text("Reply to your quote email to accept", left + 62, paymentY + 30);
-    doc.font("Helvetica-Bold").fontSize(9).fillColor(colors.white)
-      .text("Zelle", left + 300, paymentY + 30);
-    doc.font("Helvetica").fontSize(8).fillColor("#E7DDE0")
-      .text("readybarpay@gmail.com", left + 342, paymentY + 30);
+    if (awaitingAvailability) {
+      doc.font("Helvetica-Bold").fontSize(9).fillColor(colors.white)
+        .text("Reply to your email so Ready can confirm availability before payment.", left + 16, paymentY + 30, {width: contentWidth - 32});
+    } else {
+      doc.font("Helvetica-Bold").fontSize(9).fillColor(colors.white)
+        .text("Square", left + 16, paymentY + 30);
+      doc.font("Helvetica").fontSize(8).fillColor("#E7DDE0")
+        .text("Reply to your quote email to accept", left + 62, paymentY + 30);
+      doc.font("Helvetica-Bold").fontSize(9).fillColor(colors.white)
+        .text("Zelle", left + 300, paymentY + 30);
+      doc.font("Helvetica").fontSize(8).fillColor("#E7DDE0")
+        .text("readybarpay@gmail.com", left + 342, paymentY + 30);
+    }
     doc.y = paymentY + 70;
     doc.font("Helvetica-Bold").fontSize(10).fillColor(colors.burgundy)
       .text("Thank you for choosing Ready Bartending.", left, doc.y, {
@@ -1057,6 +1064,7 @@ const buildQuoteEmailHtml = (quote) => {
   const amountPaid = Number(q.amount_paid || 0);
   const balanceDue = Math.max(Number(q.balance_due ?? total - amountPaid), 0);
   const isPaid = balanceDue <= 0;
+  const awaitingAvailability = /^AQ-\d+$/.test(String(q.quoteNumber)) && amountPaid <= 0;
 
   const quoteNumber = escapeEmailHtml(q.quoteNumber || "N/A");
   const clientName = escapeEmailHtml(q.clientName || "there");
@@ -1116,7 +1124,7 @@ const buildQuoteEmailHtml = (quote) => {
                     <td align="right" style="padding:0 18px 16px;font-size:15px;font-weight:bold;">${formatQuoteCurrency(amountPaid)}</td>
                   </tr>
                   <tr>
-                    <td style="padding:15px 18px;border-top:1px solid #e3cdd2;color:#760015;font-size:14px;font-weight:bold;">${isPaid ? "Payment status" : "Balance due"}</td>
+                    <td style="padding:15px 18px;border-top:1px solid #e3cdd2;color:#760015;font-size:14px;font-weight:bold;">${isPaid ? "Payment status" : awaitingAvailability ? "If booked" : "Balance due"}</td>
                     <td align="right" style="padding:15px 18px;border-top:1px solid #e3cdd2;color:${isPaid ? "#22734c" : "#760015"};font-size:19px;font-weight:bold;">${isPaid ? "PAID IN FULL" : formatQuoteCurrency(balanceDue)}</td>
                   </tr>
                 </table>
@@ -1124,7 +1132,7 @@ const buildQuoteEmailHtml = (quote) => {
             </tr>
             <tr>
               <td style="padding:12px 34px 30px;">
-                <div style="padding:18px 20px;border-left:4px solid #d5a64a;background:#fff9ec;border-radius:8px;color:#574b3b;font-size:14px;line-height:1.6;"><strong style="color:#342a20;">Your detailed quote is attached as a PDF.</strong><br>Reply to this email with any questions or when you are ready to move forward.</div>
+                <div style="padding:18px 20px;border-left:4px solid #d5a64a;background:#fff9ec;border-radius:8px;color:#574b3b;font-size:14px;line-height:1.6;"><strong style="color:#342a20;">Your detailed quote is attached as a PDF.</strong><br>${awaitingAvailability ? "This quote is subject to availability and event details. It does not reserve your date. Reply to confirm availability and receive payment instructions before paying." : "Reply to this email with any questions or when you are ready to move forward."}</div>
                 <p style="margin:24px 0 0;font-size:15px;line-height:1.6;">We look forward to helping make your event exceptional.</p>
                 <p style="margin:12px 0 0;font-size:15px;line-height:1.6;"><strong>Ready Bartending LLC.</strong><br><span style="color:#776b6e;">Professional service. Memorable experiences.</span></p>
               </td>
@@ -1143,14 +1151,16 @@ const buildQuoteEmailHtml = (quote) => {
 const sendQuoteEmail = async (recipientEmail, quote) => {
   const transporter = getTransporter("PAY");
   const q = normalizeQuote(quote);
+  const awaitingAvailability = /^AQ-\d+$/.test(String(q.quoteNumber)) && Number(q.amount_paid || 0) <= 0;
 
   const pdfBuffer = await generateQuotePDF(q);
 
   const mailOptions = {
     from: process.env.PAY_EMAIL,
     to: recipientEmail,
+    ...(awaitingAvailability && process.env.EMAIL_USER ? {replyTo:process.env.EMAIL_USER} : {}),
     subject: `Your Ready Bartending Quote #${q.quoteNumber || "RB"}`,
-    text: `Hi ${q.clientName || "there"},\n\nYour Ready Bartending quote #${q.quoteNumber || "N/A"} is attached as a PDF.\n\nTotal: ${formatQuoteCurrency(q.total_amount)}\nAmount paid: ${formatQuoteCurrency(q.amount_paid)}\nBalance due: ${formatQuoteCurrency(q.balance_due)}\n\nReply to this email with any questions or when you are ready to move forward.\n\nReady Bartending LLC.`,
+    text: `Hi ${q.clientName || "there"},\n\nYour Ready Bartending quote #${q.quoteNumber || "N/A"} is attached as a PDF.\n\nTotal: ${formatQuoteCurrency(q.total_amount)}\nAmount paid: ${formatQuoteCurrency(q.amount_paid)}\n${awaitingAvailability ? "If booked" : "Balance due"}: ${formatQuoteCurrency(q.balance_due)}\n\n${awaitingAvailability ? "This quote is subject to availability and event details. It does not reserve your date. Reply to confirm availability and receive payment instructions before paying." : "Reply to this email with any questions or when you are ready to move forward."}\n\nReady Bartending LLC.`,
     html: buildQuoteEmailHtml(q),
     attachments: [
       {
@@ -1223,9 +1233,10 @@ const sendIntakeFormEmail = async (formData) => {
     from: sender,
     to: process.env.EMAIL_USER,
     replyTo: formData.email,
-    subject: "New Client Intake Form Submission",
+    subject: formData.autoQuoteResult?.status === 'Sent' ? "New Client Intake — Automatic Quote Sent" : "New Client Intake — Quote Review Needed",
     html: `
       <h3>New Client Intake Form Submission</h3>
+      <p><strong>Quote status:</strong> ${escapeEmailHtml(formData.autoQuoteResult?.status || 'Review')} — ${escapeEmailHtml(formData.autoQuoteResult?.reason || 'Review this inquiry')}${formData.autoQuoteResult?.quoteNumber ? ' ('+escapeEmailHtml(formData.autoQuoteResult.quoteNumber)+')' : ''}</p> 
       <p><strong>Full Name:</strong> ${formData.fullName}</p>
       <p><strong>Email:</strong> ${formData.email}</p>
       <p><strong>Phone:</strong> ${formData.phone}</p>
@@ -1323,7 +1334,7 @@ const sendIntakeFormEmail = async (formData) => {
     to: String(formData.email || "").trim(),
     replyTo: process.env.EMAIL_USER,
     subject: "We Received Your Ready Bartending Inquiry",
-    text: `Hi ${formData.fullName || "there"},\n\nWe received your Ready Bartending inquiry. A copy of your submission is included below for your records.\n\n${details.map(([label, value]) => `${label}: ${value || "Not provided"}`).join("\n")}\n\nOur team will review your request and follow up with you.\n\nReady Bartending LLC.`,
+    text: `Hi ${formData.fullName || "there"},\n\nWe received your Ready Bartending inquiry. A copy of your submission is included below for your records.\n\n${details.map(([label, value]) => `${label}: ${value || "Not provided"}`).join("\n")}\n\n${formData.autoQuoteResult?.status === 'Sent' ? 'Your standard quote was sent separately. Please wait for us to confirm availability before making payment.' : 'Our team will review your request and follow up with you.'}\n\nReady Bartending LLC.`,
     html: `<!doctype html>
       <html lang="en">
         <body style="margin:0;padding:0;background:#f4f1f2;font-family:Arial,Helvetica,sans-serif;color:#241f20;">
@@ -1338,7 +1349,7 @@ const sendIntakeFormEmail = async (formData) => {
                 </td></tr>
                 <tr><td style="padding:28px 34px 12px;">
                   <p style="margin:0 0 10px;font-size:17px;">Hi ${answer(formData.fullName, "there")},</p>
-                  <p style="margin:0;color:#665b5e;font-size:14px;line-height:1.65;">Thank you for contacting Ready Bartending. Our team will review your event details and follow up with you. Below is a copy of what you submitted for your records.</p>
+                  <p style="margin:0;color:#665b5e;font-size:14px;line-height:1.65;">Thank you for contacting Ready Bartending. ${formData.autoQuoteResult?.status === 'Sent' ? 'Your standard quote was sent separately. Please wait for us to confirm availability before making payment.' : 'Our team will review your event details and follow up with you.'} Below is a copy of what you submitted for your records.</p>
                 </td></tr>
                 <tr><td style="padding:12px 34px 22px;">
                   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;border:1px solid #eadfe1;border-radius:10px;overflow:hidden;border-collapse:separate;border-spacing:0;">${detailRows}</table>
