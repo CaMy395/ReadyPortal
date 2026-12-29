@@ -145,3 +145,22 @@ test('after checking prior delivery, reconcile without sending another email',as
   assert.equal((await f.service.resolveSent(91,{confirm:true,reviewVersion:version})).status,'Sent');
   assert.equal(f.sent.length,1);assert.equal(f.quote.status,'Pending');
 });
+
+test('manual quote builder confirms recipient and amount before existing create/send endpoint',async()=>{
+  const source=readFileSync(new URL('../../frontend/src/components/Admin/Quotes.js',import.meta.url),'utf8');
+  const start=source.indexOf('const handleSendQuote = async () => {'),end=source.indexOf('const handleImportPackage',start);
+  assert.ok(start>=0&&end>start);
+  let approved=false;
+  const prompts=[],requests=[];
+  const quoteState={clientEmail:'example@example.invalid',items:[{unitPrice:200,quantity:2}],eventDate:'2027-02-01',eventTime:'19:00',location:'Example'};
+  const handler=new Function('savingQuoteRef','setSavingQuote','quoteState','selectedClientState','alert','window','fetch','apiUrl','sessionStorage',source.slice(start,end)+'\nreturn handleSendQuote;')(
+    {current:false},()=>{},quoteState,{id:11},()=>{},
+    {confirm:message=>{prompts.push(message);return approved;}},
+    async(url,options)=>{requests.push({url,payload:JSON.parse(options.body)});return {ok:true};},'https://example.invalid',{removeItem(){}});
+  await handler();assert.equal(requests.length,0);
+  approved=true;await handler();
+  assert.match(prompts[1],/\$400\.00 to example@example\.invalid/);
+  assert.equal(requests.length,1);assert.match(requests[0].url,/\/api\/quotes$/);
+  assert.equal(requests[0].payload.total_amount,'400.00');
+  assert.equal(requests[0].payload.status,'Pending');
+});
