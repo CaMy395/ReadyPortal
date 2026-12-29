@@ -57,8 +57,8 @@ export const cocktailCategories = [
 export const cocktailNames = cocktailCategories.flatMap(group => group.names);
 export const hookahFlavors = ['Love 66'];
 
-export const hasHookah = addons => Array.isArray(addons) && addons.some(addon => {
-  const values = typeof addon === 'string' ? [addon] : [addon?.key, addon?.name, addon?.label];
+export const hasHookah = addons => (Array.isArray(addons) ? addons : [addons]).some(addon => {
+  const values = typeof addon === 'string' ? [addon] : [addon?.key, addon?.name, addon?.label, addon?.title, addon?.itemName];
   return values.some(value => /^(?:hookah|hookah with refills)(?:\s+x\d+)?$/i.test(String(value || '').trim()));
 });
 
