@@ -63,9 +63,9 @@ test('actual general intake stores hookah flavor on an add-on label and does not
   },release(){}};
   // Additional mocks allow this test to run after the proposed auto-quote PR.
   const intakeAutoQuoter={process:async()=>({status:'Review',reason:'Test only'})};
-  new Function('app','validateExperienceChoices','hasHookah','pool','upsertClient','marketingAttribution','sendIntakeFormEmail','validQuoteEmail','intakeAutoQuoter','gigPush',source.slice(start,end))(
+  new Function('app','validateExperienceChoices','hasHookah','pool','upsertClient','marketingAttribution','sendIntakeFormEmail','validQuoteEmail','intakeAutoQuoter','quoteReviewPush',source.slice(start,end))(
     {post:(path,fn)=>handler=fn},validateExperienceChoices,hasHookah,{connect:async()=>db},async()=>({id:1}),()=>null,
-    async(data)=>emails.push(data),()=>true,intakeAutoQuoter,{notifyAdmins:async()=>{}});
+    async(data)=>emails.push(data),()=>true,intakeAutoQuoter,{notify:async()=>{}});
   const base={fullName:'Test',email:'test@example.invalid',phone:'5550100',date:'2027-02-02',time:'12:00',eventType:'Birthday',addressTbd:true,budget:'500',guestCount:'3',addons:[{key:'hookah',name:'Hookah',qty:1}]};
   for(const [payload,code] of [[base,400],[{...base,hookahFlavor:'Love 66'},201],[{...base,addons:[],hookahFlavor:''},201]]){
     const response={statusCode:0,status(s){this.statusCode=s;return this},json(d){this.data=d;return this}};
