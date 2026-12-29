@@ -1,4 +1,4 @@
-// Shared approved choices from the site's existing Common Cocktails menu.
+// Shared approved choices from the site's existing Common Cocktails menu and Signature Cocktails images (1–8.png).
 export const cocktailCategories = [
   {
     "category": "Vodka Cocktails",
@@ -54,6 +54,7 @@ export const cocktailCategories = [
     ]
   }
 ];
+cocktailCategories.push({ category: "Ready Signature Cocktails", names: ["Golden Orchid", "Robinhood", "Pink Dragon", "Forbidden Fruit", "Henny Passion", "Purple Flower", "Ly-Coco", "Henny Gyal"] });
 export const cocktailNames = cocktailCategories.flatMap(group => group.names);
 export const hookahFlavors = ['Love 66'];
 
