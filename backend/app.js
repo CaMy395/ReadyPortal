@@ -1,3 +1,4 @@
+import { validateExperienceChoices, hasHookah } from '../frontend/src/experienceChoices.mjs';
 import publicDiscoveryRouter from './routes/publicDiscovery.js';
 import { marketingAttribution, marketingEventId, reportedSource, validMarketingEventDate } from './services/marketingAttribution.js';
 import marketingRouter from './routes/marketing.js';
@@ -12077,7 +12078,10 @@ app.post('/api/intake-form', async (req, res) => {
     return [String(raw).trim()];
   };
 
-  const addonsTextArray = normalizeAddonsToTextArray(addons);
+  let experienceChoices;
+  try { experienceChoices = validateExperienceChoices(req.body); }
+  catch (error) { return res.status(400).json({ error: error.message }); }
+  const addonsTextArray = normalizeAddonsToTextArray(addons).map(name => hasHookah([name]) ? name + ' — flavor: ' + experienceChoices.hookahFlavor : name);
 
   // ✅ Server-side validation: Event Staffing requires at least one staff selection
   const staffRegex = /(bartender|server|bar\s*back|barback|help\s*staff|support\s*staff)/i;
@@ -12251,6 +12255,9 @@ app.post('/api/intake-form', async (req, res) => {
 
 // Route to handle Craft Cocktails form submission
 app.post('/api/craft-cocktails', async (req, res) => {
+  let experienceChoices;
+  try { experienceChoices = validateExperienceChoices(req.body, 1); }
+  catch (error) { return res.status(400).json({ error: error.message }); }
   const {
     fullName,
     email,
@@ -12291,6 +12298,8 @@ app.post('/api/craft-cocktails', async (req, res) => {
   }).filter(Boolean);
 
   const finalAdditionalComments = [
+    'Cocktails selected: ' + experienceChoices.cocktails.join(', '),
+    'Hookah flavor: ' + (experienceChoices.hookahFlavor || 'Not selected'),
     additionalComments,
     venuePending ? 'Booking Status: Pending venue confirmation' : 'Booking Status: Inquiry — scheduling and payment incomplete',
     req.body.preferredDate ? 'Preferred Date: ' + req.body.preferredDate : null,
@@ -12357,6 +12366,8 @@ app.post('/api/craft-cocktails', async (req, res) => {
 
     try {
       await sendCraftsFormEmail({
+        cocktails: experienceChoices.cocktails,
+        hookahFlavor: experienceChoices.hookahFlavor,
         fullName,
         email,
         phone,
@@ -12393,6 +12404,9 @@ app.post('/api/craft-cocktails', async (req, res) => {
 
 // Route to handle Mix N' Sip form submission
 app.post('/api/mix-n-sip', async (req, res) => {
+  let experienceChoices;
+  try { experienceChoices = validateExperienceChoices(req.body, 3); }
+  catch (error) { return res.status(400).json({ error: error.message }); }
   const {
     fullName,
     email,
@@ -12434,6 +12448,8 @@ app.post('/api/mix-n-sip', async (req, res) => {
   }).filter(Boolean);
 
   const finalAdditionalComments = [
+    'Cocktails selected: ' + experienceChoices.cocktails.join(', '),
+    'Hookah flavor: ' + (experienceChoices.hookahFlavor || 'Not selected'),
     additionalComments,
     venuePending ? 'Booking Status: Pending venue confirmation' : 'Booking Status: Inquiry — scheduling and payment incomplete',
     req.body.preferredDate ? 'Preferred Date: ' + req.body.preferredDate : null,
@@ -12537,6 +12553,8 @@ for (const guest of guestDetails) {
     // Send notification email
     try {
       await sendMixNSipFormEmail({
+        cocktails: experienceChoices.cocktails,
+        hookahFlavor: experienceChoices.hookahFlavor,
         fullName,
         email,
         phone,

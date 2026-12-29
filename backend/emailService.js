@@ -1381,6 +1381,8 @@ const sendCraftsFormEmail = async (formData) => {
     subject: "New Crafts and Cocktails Form Submission",
     html: `
       <h3>New Crafts and Cocktails Form Submission</h3>
+      <p><strong>Cocktails selected:</strong> ${escapeEmailHtml((formData.cocktails || []).join(", ") || "Not recorded")}</p>
+      <p><strong>Hookah flavor:</strong> ${escapeEmailHtml(formData.hookahFlavor || "Not selected")}</p>
       <p><strong>Full Name:</strong> ${formData.fullName}</p>
       <p><strong>Email:</strong> ${formData.email}</p>
       <p><strong>Phone:</strong> ${formData.phone}</p>
@@ -1403,7 +1405,7 @@ const sendCraftsFormEmail = async (formData) => {
       <p><strong>How Heard:</strong> ${formData.howHeard}</p>
       <p><strong>Referral:</strong> ${formData.referral || "None"}</p>
       <p><strong>Referral Details:</strong> ${formData.referralDetails || "None"}</p>
-      <p><strong>Additional Comments:</strong> ${formData.additionalComments || "None"}</p>
+      <p><strong>Additional Comments:</strong> ${escapeEmailHtml(formData.additionalComments || "None")}</p>
     `,
   };
 
@@ -1424,6 +1426,8 @@ const sendMixNSipFormEmail = async (formData) => {
     subject: "New Mix N Sip Form Submission",
     html: `
       <h3>New Mix N Sip Form Submission</h3>
+      <p><strong>Cocktails selected:</strong> ${escapeEmailHtml((formData.cocktails || []).join(", ") || "Not recorded")}</p>
+      <p><strong>Hookah flavor:</strong> ${escapeEmailHtml(formData.hookahFlavor || "Not selected")}</p>
       <p><strong>Full Name:</strong> ${formData.fullName}</p>
       <p><strong>Email:</strong> ${formData.email}</p>
       <p><strong>Phone:</strong> ${formData.phone}</p>
@@ -1446,7 +1450,7 @@ const sendMixNSipFormEmail = async (formData) => {
       <p><strong>How Heard:</strong> ${formData.howHeard}</p>
       <p><strong>Referral:</strong> ${formData.referral || "None"}</p>
       <p><strong>Referral Details:</strong> ${formData.referralDetails || "None"}</p>
-      <p><strong>Additional Comments:</strong> ${formData.additionalComments || "None"}</p>
+      <p><strong>Additional Comments:</strong> ${escapeEmailHtml(formData.additionalComments || "None")}</p>
     `,
   };
 
