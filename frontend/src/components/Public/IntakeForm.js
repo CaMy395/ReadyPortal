@@ -1,3 +1,5 @@
+import { HookahChoice } from './ExperienceChoices';
+import { hasHookah, validateExperienceChoices } from '../../experienceChoices.mjs';
 import DiscoverySourceOptions from "../DiscoverySourceOptions";
 import { getDiscoveryAttribution } from "../../discoveryAttribution";
 import React, { useState, useEffect, useMemo } from 'react';
@@ -229,6 +231,7 @@ const IntakeForm = () => {
     indoorsEvent: '',
     budget: '',
     addons: [],
+    hookahFlavor: '',
     howHeard: '',
     referral: '',
     referralDetails: '',
@@ -288,6 +291,8 @@ const IntakeForm = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (isSubmitting) return;
+    try { validateExperienceChoices(formData); }
+    catch (error) { alert(error.message); return; }
 
     setIsSubmitting(true);
 
@@ -417,6 +422,7 @@ const IntakeForm = () => {
         indoorsEvent: '',
         budget: '',
         addons: [],
+        hookahFlavor: '',
         howHeard: '',
         referral: '',
         referralDetails: '',
@@ -766,10 +772,12 @@ const IntakeForm = () => {
           <AddonsPicker
             service={formData.service || formData.eventType}
             addons={formData.addons}
-            setAddons={(next) => setFormData((prev) => ({ ...prev, addons: next }))}
+            setAddons={(next) => setFormData((prev) => ({ ...prev, addons: next, hookahFlavor: hasHookah(next) ? prev.hookahFlavor : '' }))}
             required
           />
         </label>
+
+        {hasHookah(formData.addons) && <HookahChoice value={formData.hookahFlavor} onChange={hookahFlavor => setFormData(prev => ({ ...prev, hookahFlavor }))} />}
 
         <label>
           Anything else we should know? (Optional)

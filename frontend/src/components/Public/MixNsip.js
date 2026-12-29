@@ -1,3 +1,5 @@
+import { CocktailChoices, HookahChoice } from './ExperienceChoices';
+import { hasHookah, validateExperienceChoices } from '../../experienceChoices.mjs';
 import DiscoverySourceOptions from "../DiscoverySourceOptions";
 import { getDiscoveryAttribution } from "../../discoveryAttribution";
 import VenueRequest, { needsElegance } from './VenueRequest';
@@ -33,6 +35,8 @@ const MixNsip = () => {
     phone: '',
     guestCount: '1',
     addons: [],
+    cocktails: [],
+    hookahFlavor: '',
     paymentMethod: 'Square',
     howHeard: '',
     referral: '',
@@ -174,6 +178,7 @@ const MixNsip = () => {
         ...prev,
         sessionMode: newMode,
         addons: sanitizedAddons,
+        hookahFlavor: hasHookah(sanitizedAddons) ? prev.hookahFlavor : '',
         apronTexts: nextApronTexts
       };
     });
@@ -208,6 +213,7 @@ const MixNsip = () => {
       return {
         ...prev,
         addons: updatedAddons,
+        hookahFlavor: hasHookah(updatedAddons) ? prev.hookahFlavor : '',
         apronTexts: shouldClearApron ? [] : prev.apronTexts
       };
     });
@@ -343,6 +349,8 @@ const MixNsip = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (submitting.current) return;
+    try { validateExperienceChoices(formData, 3); }
+    catch (error) { alert(error.message); return; }
     if (needsElegance(formData) && (!formData.preferredDate || !formData.preferredTime)) {
       alert('Please choose your preferred date and time.');
       return;
@@ -388,6 +396,7 @@ const MixNsip = () => {
             ? (needsElegance(formData) ? 'Elegance Banquet Hall, Miramar' : READY_BAR_ADDRESS)
             : (formData.eventAddress || ''),
         addons: finalAddons,
+        hookahFlavor: hasHookah(finalAddons) ? formData.hookahFlavor : '',
         apronTexts:
           formData.sessionMode === 'virtual'
             ? []
@@ -612,6 +621,8 @@ const MixNsip = () => {
 
         <p>Each guest will provide their own name and contact details when completing their waiver before participating. Only the organizer contact details and guest count are needed to book.</p>
 
+        <CocktailChoices count={3} value={formData.cocktails} onChange={cocktails => setFormData(prev => ({ ...prev, cocktails }))} />
+
         <label>Enhance your experience (select quantity below)</label>
 
         {Object.keys(visibleAddonPrices).map((addon) => {
@@ -660,6 +671,8 @@ const MixNsip = () => {
             </div>
           );
         })}
+
+        {hasHookah(formData.addons) && <HookahChoice value={formData.hookahFlavor} onChange={hookahFlavor => setFormData(prev => ({ ...prev, hookahFlavor }))} />}
 
         {formData.sessionMode === 'in_person' &&
           formData.addons.some((a) => a.name === 'Take-Home Custom Vinyl Apron') && (
