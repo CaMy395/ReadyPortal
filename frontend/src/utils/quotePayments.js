@@ -1,5 +1,6 @@
 import { isCancelledQuote } from './quoteStatus';
-export const isPendingQuote = (row) => String(row.status || '').trim().toLowerCase() === 'pending';
+export const isDraftQuote = (row) => /^AQ-\d+$/.test(String(row.quote_number || '')) && String(row.status || '').trim().toLowerCase()==='draft';
+export const isPendingQuote = (row) => String(row.status || '').trim().toLowerCase() === 'pending' || isDraftQuote(row);
 // Preserve legacy paid-in-full and deposit records alongside the newer ledger.
 export const normalizeQuotePayment = (row) => {
   const total = Number(row.total_amount || 0);
@@ -13,7 +14,7 @@ export const normalizeQuotePayment = (row) => {
       ? Math.max(total, Number(row.amount_paid || 0))
       : Number(row.amount_paid || 0) || (Array.isArray(row.payments) && row.payments.length ? 0 : Number(row.deposit_amount || 0)),
     status: cancelled ? 'Cancelled' : row.status,
-    track_balance: total > 0 && !cancelled,
+    track_balance: total > 0 && !cancelled && !isDraftQuote(row),
     cancelled,
     pending_approval: pendingApproval,
   };

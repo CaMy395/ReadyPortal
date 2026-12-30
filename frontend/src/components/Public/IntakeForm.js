@@ -6,6 +6,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useLocation } from 'react-router-dom';
 import '../../App.css';
 import ChatBox from './ChatBox';
+import publicPackages from "../../data/eventPackagePrices.json";
 
 const US_STATE_CODES = new Set([
   'AL', 'AK', 'AZ', 'AR', 'CA', 'CO', 'CT', 'DE', 'DC', 'FL', 'GA', 'HI', 'ID',
@@ -189,7 +190,6 @@ const IntakeForm = () => {
   const location = useLocation();
   const params = new URLSearchParams(location.search);
   const selectedService = params.get('service') || '';
-  const baseService = selectedService || '';
 
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -217,6 +217,7 @@ const IntakeForm = () => {
     locationFeatures: [],
     staffAttire: '',
     eventDuration: '',
+    separateBarTransport: '',
     onSiteParking: '',
     localParking: '',
     additionalPrepTime: '',
@@ -279,14 +280,12 @@ const IntakeForm = () => {
 
   const handleEventTypeChange = (e) => {
     const inputValue = e.target.value;
-    if (!inputValue.startsWith(baseService)) return;
-
-    setFormData((prev) => ({
-      ...prev,
-      eventType: inputValue,
-      service: baseService || inputValue,
-    }));
+    if (formData.service && !inputValue.startsWith(formData.service)) return;
+    setFormData((prev) => ({ ...prev, eventType: inputValue }));
   };
+
+  const chosenPackage = Object.hasOwn(publicPackages, formData.service) ? publicPackages[formData.service] : null;
+  const requiresBarTransportAnswer = chosenPackage?.tier === 'premium' || formData.addons.some(a => ['ready_bar','quick_bar'].includes(a.key));
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -345,6 +344,7 @@ const IntakeForm = () => {
 
     const payload = {
       ...formData,
+      autoQuoteVersion: 1,
       eventState: state,
       eventLocation: addressTbd ? 'TBD' : `${street}, ${city}, ${state} ${zip}`,
       additionalPrepTime: String(formData.additionalPrepTime).toLowerCase() === 'yes',
@@ -408,6 +408,7 @@ const IntakeForm = () => {
         locationFeatures: [],
         staffAttire: '',
         eventDuration: '',
+    separateBarTransport: '',
         onSiteParking: '',
         localParking: '',
         additionalPrepTime: '',
@@ -506,13 +507,30 @@ const IntakeForm = () => {
         </label>
 
         <label>
+          Service or package (optional for custom inquiries)
+          <select aria-label="Service or package" value={formData.service} onChange={e => {
+            const service = e.target.value;
+            setFormData(prev => ({...prev, service, eventType: service, separateBarTransport: ''}));
+          }}>
+            <option value="">Describe what you need below</option>
+            <option value="Event Staffing">Event Staffing</option>
+            <option value="Custom Package">Custom Package</option>
+            {Object.entries(publicPackages).map(([title, pkg]) => (
+              <option key={title} value={title}>{title} · {new Intl.NumberFormat('en-US', {style:'currency',currency:'USD',maximumFractionDigits:0}).format(pkg.price)}</option>
+            ))}
+            {formData.service && !['Event Staffing','Custom Package'].includes(formData.service) && !Object.hasOwn(publicPackages, formData.service) &&
+              <option value={formData.service}>{formData.service}</option>}
+          </select>
+        </label>
+
+        <label>
           What type of event is this? You can add text to selected service *
           <input type="text" name="eventType" value={formData.eventType} onChange={handleEventTypeChange} required />
         </label>
 
         <label>
           What is the age range for this event? *
-          <input type="text" name="ageRange" value={formData.ageRange} onChange={handleChange} required />
+          <input type="text" name="ageRange" placeholder="e.g., 21+" value={formData.ageRange} onChange={handleChange} required />
         </label>
 
         <label>
@@ -647,8 +665,8 @@ const IntakeForm = () => {
         </label>
 
         <label>
-          How many hours is the staff needed? *
-          <input type="number" name="eventDuration" value={formData.eventDuration} onChange={handleChange} required />
+          How many hours of service are needed (excluding setup and breakdown)? *
+          <input type="number" min="1" step="any" name="eventDuration" value={formData.eventDuration} onChange={handleChange} required />
         </label>
 
         <label>
@@ -701,7 +719,9 @@ const IntakeForm = () => {
 
         <label>
           Is this a home or venue? *
-          <input type="text" name="homeOrVenue" value={formData.homeOrVenue} onChange={handleChange} required />
+          <select name="homeOrVenue" value={formData.homeOrVenue} onChange={handleChange} required>
+            <option value="">Select</option><option value="home">Home / private residence</option><option value="venue">Venue / commercial location</option>
+          </select>
         </label>
 
         {String(formData.homeOrVenue || '').toLowerCase() === 'venue' && (
@@ -779,6 +799,14 @@ const IntakeForm = () => {
 
         {hasHookah(formData.addons) && <HookahChoice value={formData.hookahFlavor} onChange={hookahFlavor => setFormData(prev => ({ ...prev, hookahFlavor }))} />}
 
+        {requiresBarTransportAnswer && <label>
+          Do you need the mobile bar dropped off and picked up separately from your service? *
+          <select name="separateBarTransport" value={formData.separateBarTransport} onChange={handleChange} required>
+            <option value="">Select</option><option value="no">No, bar arrives with service</option>
+            <option value="yes">Yes, separate drop-off / pickup ($150 when applicable)</option><option value="unsure">Not sure</option>
+          </select>
+        </label>}
+
         <label>
           Anything else we should know? (Optional)
           <input
@@ -838,7 +866,7 @@ const IntakeForm = () => {
         </label>
 
         <p id="event-quote-next-steps" style={{ marginTop: 16 }}>
-          Tell us about your event and we’ll follow up with availability and a quote. Submitting this form does not reserve your date.
+          Our team reviews every request, checks pricing and availability, then sends an approved quote. Submitting this form does not reserve a date. Please wait for our confirmation before paying.
         </p>
         <button type="submit" disabled={isSubmitting} aria-describedby="event-quote-next-steps">
           {isSubmitting ? 'Submitting...' : 'Submit'}

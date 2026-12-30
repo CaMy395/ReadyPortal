@@ -189,9 +189,19 @@ const formatDate = (dateStr) => {
               <td>{form.addons}</td>
               <td>{form.additional_comments}</td>
 
-              <td><RowActions label={`Actions for ${form.full_name}`}>
+              <td>
+                {form.auto_quote_status && <div className="intake-auto-quote-status" role="status" style={{marginBottom:8}}>
+                  <strong>{form.auto_quote_status === 'Draft ready' ? 'DRAFT — awaiting your approval' : form.auto_quote_status === 'Sent' ? 'Reviewed quote sent' : form.auto_quote_status}</strong>
+                  {form.auto_quote_id && <div>Quote AQ-{form.id}</div>}
+                  {form.auto_quote_reason && <small>{form.auto_quote_reason}</small>}
+                </div>}
+                <RowActions label={`Actions for ${form.full_name}`}>
                 <button onClick={() => { setEditingGig(form); setShowGigEditor(true); }} style={{ marginRight: '5px' }}>Add to Gigs</button>
-                <button onClick={() => handleCreateQuote(form)} style={{ marginRight: '5px' }}>Quote</button>
+                {form.auto_quote_id ? (
+                  <button onClick={() => navigate(`/admin/quote-preview/${form.auto_quote_id}`)} style={{ marginRight: '5px' }}>{form.auto_quote_status === 'Sent' ? 'View sent quote' : 'Review draft'}</button>
+                ) : form.auto_quote_status === 'Checking pricing' && Date.now()-new Date(form.created_at).getTime()<120000 ? (
+                  <span>Checking pricing — refresh shortly.</span>
+                ) : <button onClick={() => handleCreateQuote(form)} style={{ marginRight: '5px' }}>Quote</button>}
                 <button onClick={() => handleRemove(form.id)} style={{ backgroundColor: '#8B0000', color: 'white', padding: '5px 10px', border: 'none' }}>Remove</button>
               </RowActions></td>
             </tr>

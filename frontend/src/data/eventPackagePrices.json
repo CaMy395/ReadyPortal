@@ -1,0 +1,86 @@
+{
+  "The Bare Necessities (15 Guests) (5 hours)": {
+    "tier": "basic",
+    "guests": 15,
+    "serviceHours": 4,
+    "price": 695
+  },
+  "The Bare Necessities (25 Guests) (5 hours)": {
+    "tier": "basic",
+    "guests": 25,
+    "serviceHours": 4,
+    "price": 750
+  },
+  "The Bare Necessities (50 Guests) (5 hours)": {
+    "tier": "basic",
+    "guests": 50,
+    "serviceHours": 4,
+    "price": 900
+  },
+  "The Bare Necessities (100 Guests) (5 hours)": {
+    "tier": "basic",
+    "guests": 100,
+    "serviceHours": 4,
+    "price": 1450
+  },
+  "The Bare Necessities (150 Guests) (5 hours)": {
+    "tier": "basic",
+    "guests": 150,
+    "serviceHours": 4,
+    "price": 1900
+  },
+  "The Bare Necessities (200 Guests) (5 hours)": {
+    "tier": "basic",
+    "guests": 200,
+    "serviceHours": 4,
+    "price": 2350
+  },
+  "The Bare Necessities (250 Guests) (5 hours)": {
+    "tier": "basic",
+    "guests": 250,
+    "serviceHours": 4,
+    "price": 2875
+  },
+  "The Ready Experience (15 Guests) (5 hours)": {
+    "tier": "premium",
+    "guests": 15,
+    "serviceHours": 4,
+    "price": 945
+  },
+  "The Ready Experience (25 Guests) (5 hours)": {
+    "tier": "premium",
+    "guests": 25,
+    "serviceHours": 4,
+    "price": 1045
+  },
+  "The Ready Experience (50 Guests) (5 hours)": {
+    "tier": "premium",
+    "guests": 50,
+    "serviceHours": 4,
+    "price": 1345
+  },
+  "The Ready Experience (100 Guests) (5 hours)": {
+    "tier": "premium",
+    "guests": 100,
+    "serviceHours": 4,
+    "price": 2095
+  },
+  "The Ready Experience (150 Guests) (5 hours)": {
+    "tier": "premium",
+    "guests": 150,
+    "serviceHours": 4,
+    "price": 2875
+  },
+  "The Ready Experience (200 Guests) (5 hours)": {
+    "tier": "premium",
+    "guests": 200,
+    "serviceHours": 4,
+    "price": 3600
+  },
+  "The Ready Experience (250 Guests) (5 hours)": {
+    "tier": "premium",
+    "guests": 250,
+    "serviceHours": 4,
+    "price": 4150
+  }
+}

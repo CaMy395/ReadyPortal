@@ -3,6 +3,10 @@ import { Link } from 'react-router-dom';
 import '../../../RB.css';
 import PageSEO from "../../PageSEO";
 import useSitePageContent from "../../../hooks/useSitePageContent";
+import publicPackages from "../../../data/eventPackagePrices.json";
+
+const priceLabel = price => new Intl.NumberFormat("en-US", { style:"currency", currency:"USD", maximumFractionDigits:0 }).format(price);
+const tierPrice = (tier,guests) => priceLabel(Object.values(publicPackages).find(p=>p.tier===tier && p.guests===guests)?.price);
 
 const EventPackages = () => {
   const { loading, seo } = useSitePageContent("event_packages");
@@ -42,7 +46,7 @@ const EventPackages = () => {
     // =========================
     {
       title: "The Bare Necessities (15 Guests) (5 hours)",
-      priceLabel: "$695",
+      priceLabel: priceLabel(publicPackages["The Bare Necessities (15 Guests) (5 hours)"].price),
       tier: "basic",
       description:
         "Classic cocktails and clean service for parties up to 15 guests. Includes 1 bartender, setup, liquor, and chasers for basic cocktails (vodka cran, tequila & soda, cognac & coke, etc.).",
@@ -59,7 +63,7 @@ const EventPackages = () => {
     },
     {
       title: "The Bare Necessities (25 Guests) (5 hours)",
-      priceLabel: "$750",
+      priceLabel: priceLabel(publicPackages["The Bare Necessities (25 Guests) (5 hours)"].price),
       tier: "basic",
       description:
         "Classic cocktails and clean service for parties up to 25 guests. Includes 1 bartender, setup, liquor, and chasers for basic cocktails (vodka cran, tequila & soda, cognac & coke, etc.).",
@@ -76,7 +80,7 @@ const EventPackages = () => {
     },
     {
       title: "The Bare Necessities (50 Guests) (5 hours)",
-      priceLabel: "$900",
+      priceLabel: priceLabel(publicPackages["The Bare Necessities (50 Guests) (5 hours)"].price),
       tier: "basic",
       description:
         "Classic cocktails and clean service for parties up to 50 guests. Includes 1 bartender, setup, liquor, and chasers for basic cocktails.",
@@ -93,7 +97,7 @@ const EventPackages = () => {
     },
     {
       title: "The Bare Necessities (100 Guests) (5 hours)",
-      priceLabel: "$1,450",
+      priceLabel: priceLabel(publicPackages["The Bare Necessities (100 Guests) (5 hours)"].price),
       tier: "basic",
       description:
         "Classic cocktails for parties up to 100 guests. Includes 2 bar staff, setup, liquor, and chasers for basic cocktails.",
@@ -110,7 +114,7 @@ const EventPackages = () => {
     },
     {
       title: "The Bare Necessities (150 Guests) (5 hours)",
-      priceLabel: "$1,900",
+      priceLabel: priceLabel(publicPackages["The Bare Necessities (150 Guests) (5 hours)"].price),
       tier: "basic",
       description:
         "Classic cocktails for parties up to 150 guests. Includes 3 bar staff, setup, liquor, and chasers for basic cocktails.",
@@ -127,7 +131,7 @@ const EventPackages = () => {
     },
     {
       title: "The Bare Necessities (200 Guests) (5 hours)",
-      priceLabel: "$2,350",
+      priceLabel: priceLabel(publicPackages["The Bare Necessities (200 Guests) (5 hours)"].price),
       tier: "basic",
       description:
         "High-volume basic bar service for parties up to 200 guests. Includes 3 bartenders + 1 barback, setup, liquor, and chasers for basic cocktails.",
@@ -144,7 +148,7 @@ const EventPackages = () => {
     },
     {
       title: "The Bare Necessities (250 Guests) (5 hours)",
-      priceLabel: "$2,875",
+      priceLabel: priceLabel(publicPackages["The Bare Necessities (250 Guests) (5 hours)"].price),
       tier: "basic",
       description:
         "High-volume basic bar service for parties up to 250 guests. Includes 4–5 bar staff, setup, liquor, and chasers for basic cocktails.",
@@ -166,7 +170,7 @@ const EventPackages = () => {
     // =========================
     {
       title: "The Ready Experience (15 Guests) (5 hours)",
-      priceLabel: "$945",
+      priceLabel: priceLabel(publicPackages["The Ready Experience (15 Guests) (5 hours)"].price),
       tier: "premium",
       description:
         "Elevated mobile bar experience for up to 15 guests. Includes 1 bartender, premium setup, premium liquor selection, and our premium menu (17+ classic cocktails).",
@@ -186,7 +190,7 @@ const EventPackages = () => {
     },
     {
       title: "The Ready Experience (25 Guests) (5 hours)",
-      priceLabel: "$1045",
+      priceLabel: priceLabel(publicPackages["The Ready Experience (25 Guests) (5 hours)"].price),
       tier: "premium",
       description:
         "Elevated mobile bar experience for up to 25 guests. Includes 1 bartender, premium setup, premium liquor selection, and our premium menu (17+ classic cocktails).",
@@ -206,7 +210,7 @@ const EventPackages = () => {
     },
     {
       title: "The Ready Experience (50 Guests) (5 hours)",
-      priceLabel: "$1,345",
+      priceLabel: priceLabel(publicPackages["The Ready Experience (50 Guests) (5 hours)"].price),
       tier: "premium",
       description:
         "Premium mobile bar for up to 50 guests. Includes 1 bartender, premium setup, premium liquor selection, mobile bar, and our premium menu (17+ classic cocktails).",
@@ -226,7 +230,7 @@ const EventPackages = () => {
     },
     {
       title: "The Ready Experience (100 Guests) (5 hours)",
-      priceLabel: "$2,095",
+      priceLabel: priceLabel(publicPackages["The Ready Experience (100 Guests) (5 hours)"].price),
       tier: "premium",
       description:
         "Premium mobile bar for up to 100 guests. Includes 2 bar staff, premium setup, premium liquor selection, mobile bar, and our premium menu (17+ classic cocktails).",
@@ -246,7 +250,7 @@ const EventPackages = () => {
     },
     {
       title: "The Ready Experience (150 Guests) (5 hours)",
-      priceLabel: "$2,875",
+      priceLabel: priceLabel(publicPackages["The Ready Experience (150 Guests) (5 hours)"].price),
       tier: "premium",
       description:
         "Premium mobile bar for up to 150 guests. Includes 3–4 bar staff, premium setup, premium liquor selection, mobile bar, and our premium menu (17+ classic cocktails).",
@@ -266,7 +270,7 @@ const EventPackages = () => {
     },
     {
       title: "The Ready Experience (200 Guests) (5 hours)",
-      priceLabel: "$3,600",
+      priceLabel: priceLabel(publicPackages["The Ready Experience (200 Guests) (5 hours)"].price),
       tier: "premium",
       description:
         "Large-event premium bar for up to 200 guests. Includes 3 bartenders + 1 barback, premium setup, premium liquor selection, mobile bar, and our premium menu (17+ classic cocktails).",
@@ -286,7 +290,7 @@ const EventPackages = () => {
     },
     {
       title: "The Ready Experience (250 Guests) (5 hours)",
-      priceLabel: "$4,150",
+      priceLabel: priceLabel(publicPackages["The Ready Experience (250 Guests) (5 hours)"].price),
       tier: "premium",
       description:
         "High-volume premium bar for up to 250 guests. Includes 5 bar staff, premium setup, premium liquor selection, mobile bar, and our premium menu (17+ classic cocktails).",
@@ -416,37 +420,37 @@ const EventPackages = () => {
             <div>
               <span className="price-label">Guests</span>
               <b>15</b>
-              <span className="price-amount">$695</span>
+              <span className="price-amount">{tierPrice("basic", 15)}</span>
             </div>
             <div>
               <span className="price-label">Guests</span>
               <b>25</b>
-              <span className="price-amount">$750</span>
+              <span className="price-amount">{tierPrice("basic", 25)}</span>
             </div>
             <div>
               <span className="price-label">Guests</span>
               <b>50</b>
-              <span className="price-amount">$900</span>
+              <span className="price-amount">{tierPrice("basic", 50)}</span>
             </div>
             <div>
               <span className="price-label">Guests</span>
               <b>100</b>
-              <span className="price-amount">$1,450</span>
+              <span className="price-amount">{tierPrice("basic", 100)}</span>
             </div>
             <div>
               <span className="price-label">Guests</span>
               <b>150</b>
-              <span className="price-amount">$1,900</span>
+              <span className="price-amount">{tierPrice("basic", 150)}</span>
             </div>
             <div>
               <span className="price-label">Guests</span>
               <b>200</b>
-              <span className="price-amount">$2,350</span>
+              <span className="price-amount">{tierPrice("basic", 200)}</span>
             </div>
             <div>
               <span className="price-label">Guests</span>
               <b>250</b>
-              <span className="price-amount">$2,875</span>
+              <span className="price-amount">{tierPrice("basic", 250)}</span>
             </div>
           </div>
 
@@ -475,37 +479,37 @@ const EventPackages = () => {
             <div>
               <span className="price-label">Guests</span>
               <b>15</b>
-              <span className="price-amount">$945</span>
+              <span className="price-amount">{tierPrice("premium", 15)}</span>
             </div>
             <div>
               <span className="price-label">Guests</span>
               <b>25</b>
-              <span className="price-amount">$1,045</span>
+              <span className="price-amount">{tierPrice("premium", 25)}</span>
             </div>
             <div>
               <span className="price-label">Guests</span>
               <b>50</b>
-              <span className="price-amount">$1,345</span>
+              <span className="price-amount">{tierPrice("premium", 50)}</span>
             </div>
             <div>
               <span className="price-label">Guests</span>
               <b>100</b>
-              <span className="price-amount">$2,095</span>
+              <span className="price-amount">{tierPrice("premium", 100)}</span>
             </div>
             <div>
               <span className="price-label">Guests</span>
               <b>150</b>
-              <span className="price-amount">$2,875</span>
+              <span className="price-amount">{tierPrice("premium", 150)}</span>
             </div>
             <div>
               <span className="price-label">Guests</span>
               <b>200</b>
-              <span className="price-amount">$3,600</span>
+              <span className="price-amount">{tierPrice("premium", 200)}</span>
             </div>
             <div>
               <span className="price-label">Guests</span>
               <b>250</b>
-              <span className="price-amount">$4,150</span>
+              <span className="price-amount">{tierPrice("premium", 250)}</span>
             </div>
           </div>
 

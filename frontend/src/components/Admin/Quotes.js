@@ -282,6 +282,11 @@ const QuotesPage = () => {
 
   const handleSendQuote = async () => {
     if (savingQuoteRef.current) return;
+    const reviewedTotal=quoteState.items.reduce((sum,item)=>sum+Number(item.unitPrice)*Number(item.quantity),0);
+    if (!Number.isFinite(reviewedTotal) || !quoteState.clientEmail || !selectedClientState?.id) {
+      alert('Select the client and verify the quote total and email address before sending.');return;
+    }
+    if (!window.confirm('Save and immediately email this quote for $'+reviewedTotal.toFixed(2)+' to '+quoteState.clientEmail+'? Confirm pricing and availability first.')) return;
     savingQuoteRef.current = true;
     setSavingQuote(true);
     try {
@@ -321,7 +326,7 @@ const QuotesPage = () => {
         return;
       }
 
-      alert("✅ Quote saved successfully!");
+      alert("✅ Quote saved and email requested. Check the quote if delivery is uncertain.");
       sessionStorage.removeItem('preQuote');
     } catch (err) {
       console.error("❌ Error sending quote:", err);
@@ -787,7 +792,7 @@ const QuotesPage = () => {
       maxWidth: '300px',
     }}
   >
-    {savingQuote ? 'Saving quote...' : 'Save Quote'}
+    {savingQuote ? 'Saving & emailing…' : 'Save & email quote'}
   </button>
 </div>
 

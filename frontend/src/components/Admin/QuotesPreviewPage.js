@@ -1,5 +1,6 @@
 import { API_BASE_URL } from '../../apiConfig';
 import { isCancelledQuote } from '../../utils/quoteStatus';
+import { isDraftQuote } from '../../utils/quotePayments';
 import RowActions from "../RowActions";
 // QuotesPreviewPage.js
 import React, { useEffect, useMemo, useState } from 'react';
@@ -88,6 +89,9 @@ const QuotesPreviewPage = () => {
   const [isEditing, setIsEditing] = useState(startInEdit);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [sendingDraft,setSendingDraft]=useState(false);
+  const [reviewMessage,setReviewMessage]=useState('');
+  const isDraft=isDraftQuote(quote||{});
 
   const [editingPaymentId, setEditingPaymentId] = useState(null);
   const [paymentForm, setPaymentForm] = useState({
@@ -110,6 +114,7 @@ const QuotesPreviewPage = () => {
 
     setQuote(data);
     setEditQuote(normalizeEditQuote(data));
+    if (isDraftQuote(data) && !data.draft_can_edit) setIsEditing(false);
     return data;
   };
 
@@ -156,7 +161,7 @@ const QuotesPreviewPage = () => {
     return Math.max(calculatedTotal - amountPaid, 0).toFixed(2);
   }, [quote, calculatedTotal, amountPaid]);
 
-  const isPaid = !isCancelledQuote(quote?.status) && parseFloat(balance) <= 0;
+  const isPaid = !isDraft && !isCancelledQuote(quote?.status) && parseFloat(balance) <= 0;
 
   const editingBalance = useMemo(() => {
     if (isCancelledQuote(editQuote?.status)) return '0.00';
@@ -192,7 +197,9 @@ const QuotesPreviewPage = () => {
   };
 
   const handleSave = async () => {
-    if (!editQuote) return;
+    if (!editQuote || (isDraft && !quote.draft_can_edit)) return;
+    if (/^AQ-\d+$/.test(String(quote?.quote_number || '')) && editQuote.status === 'Accepted' && quote?.status !== 'Accepted' &&
+        !window.confirm('Have you verified availability, final pricing and client acceptance? Accepted enables payment instructions on resend; no date is reserved.')) return;
 
     setSaving(true);
     setError('');
@@ -202,7 +209,7 @@ const QuotesPreviewPage = () => {
         client_id: editQuote.client_id ?? null,
         quoteDate: editQuote.quote_date || null,
         total_amount: editingCalculatedTotal.toFixed(2),
-        status: editQuote.status || 'Pending',
+        status: isDraft ? 'Draft' : editQuote.status || 'Pending',
         quote_number: editQuote.quote_number || '',
         items: editQuote.items || [],
 
@@ -240,12 +247,54 @@ const QuotesPreviewPage = () => {
       setQuote(freshData);
       setEditQuote(normalizeEditQuote(freshData));
       setIsEditing(false);
+      if (isDraft) setReviewMessage('Draft saved. Nothing was emailed. Review the saved pricing and availability before approving.');
     } catch (e) {
       console.error(e);
-      setError('Failed to save changes.');
+      setError(e.message || 'Failed to save changes.');
     } finally {
       setSaving(false);
     }
+  };
+
+  const approveAndSend = async () => {
+    if (!isDraft || isEditing || sendingDraft || (!quote.draft_can_edit && !quote.draft_can_retry)) return;
+    const retry=quote.draft_can_retry && !quote.draft_can_edit;
+    const warning=retry ? 'Check the Sent mailbox first. Only retry if the previous quote was not delivered. ' : '';
+    const message=warning+'Have you reviewed every line, final price, event details and availability? Email this saved quote for $'+
+      calculatedTotal.toFixed(2)+' to '+quote.client_email+'? This sends the quote, not a confirmed booking.';
+    if (!window.confirm(message)) return;
+    setSendingDraft(true);setError('');setReviewMessage('');
+    try {
+      const res=await fetch(`${apiUrl}/api/quotes/${id}/approve-send`,{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({confirm:true,reviewVersion:quote.draft_review_version,retryUnconfirmed:retry})
+      });
+      const data=await res.json().catch(()=>({}));
+      if (!res.ok || data.status!=='Sent') throw new Error(data.error||'Delivery could not be confirmed.');
+      await loadQuote();
+      setReviewMessage('Approved quote sent to the client. Booking remains pending.');
+    } catch(error) {
+      try {
+        const fresh=await loadQuote();
+        if (!isDraftQuote(fresh) && fresh.status==='Pending') {setReviewMessage('Reviewed quote sent. Booking remains pending.');return;}
+      } catch { /* keep the original delivery warning */ }
+      setError(error.message+' Refresh and check the Sent mailbox before retrying.');
+    } finally {setSendingDraft(false);}
+  };
+
+  const reconcileSent = async () => {
+    if (!quote.draft_can_retry || sendingDraft || !window.confirm('Have you verified this exact quote was already delivered to the client in Sent mail? Mark it sent without sending another email?')) return;
+    setSendingDraft(true);setError('');setReviewMessage('');
+    try {
+      const res=await fetch(`${apiUrl}/api/quotes/${id}/reconcile-sent`,{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({confirm:true,reviewVersion:quote.draft_review_version})
+      });
+      const data=await res.json().catch(()=>({}));
+      if (!res.ok || data.status!=='Sent') throw Error(data.error||'Unable to mark sent.');
+      await loadQuote();setReviewMessage('Previously delivered quote marked sent. No additional email was sent.');
+    }catch(error){setError(error.message||'Could not mark sent. Refresh and check the current status.');}
+    finally{setSendingDraft(false);}
   };
 
   const cancelEdit = () => {
@@ -367,7 +416,7 @@ const QuotesPreviewPage = () => {
       <div className="quote-preview-toolbar">
         <div>
           <div className="quote-preview-eyebrow">Ready Bartending Services</div>
-          <h2>Quote {isEditing ? 'Editor' : 'Preview'}</h2>
+          <h2>{isDraft ? (quote.draft_can_edit ? 'DRAFT — Quote awaiting approval' : 'DRAFT — Check send status') : `Quote ${isEditing ? 'Editor' : 'Preview'}`}</h2>
         </div>
 
         <div className="quote-preview-actions">
@@ -378,9 +427,9 @@ const QuotesPreviewPage = () => {
             ← Back
           </button>
 
-          {!isEditing && (
+          {!isEditing && (!isDraft || quote.draft_can_edit) && (
             <button
-              onClick={() => setIsEditing(true)}
+              onClick={() => setIsEditing(true)} disabled={sendingDraft}
               style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid #ccc', cursor: 'pointer' }}
             >
               ✏️ Edit
@@ -402,7 +451,7 @@ const QuotesPreviewPage = () => {
                 disabled={saving}
                 style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid #1b7', background: '#1b7', color: 'white', cursor: 'pointer' }}
               >
-                {saving ? 'Saving…' : 'Save'}
+                {saving ? 'Saving…' : isDraft ? 'Save draft (no email)' : 'Save'}
               </button>
             </>
           )}
@@ -411,6 +460,7 @@ const QuotesPreviewPage = () => {
 
       <div className="quote-preview-body">
       {error && <div className="quote-error">{error}</div>}
+      {reviewMessage && <p role="status">{reviewMessage}</p>}
 
       <SectionTitle>Header</SectionTitle>
 
@@ -419,6 +469,7 @@ const QuotesPreviewPage = () => {
           <Row label="Quote #">
             <input
               value={editQuote.quote_number}
+              readOnly={/^AQ-\d+$/.test(String(quote.quote_number || ''))}
               onChange={(e) => setEditQuote((q) => ({ ...q, quote_number: e.target.value }))}
               style={{ width: '100%' }}
               placeholder="e.g. RB-2025-0012"
@@ -434,7 +485,7 @@ const QuotesPreviewPage = () => {
           </Row>
 
           <Row label="Status">
-            <select
+            {isDraft ? <strong>{quote.draft_can_edit?'Draft — not sent':'Draft — send status needs review'}</strong> : <select
               value={editQuote.status}
               onChange={(e) => setEditQuote((q) => ({ ...q, status: e.target.value }))}
             >
@@ -445,7 +496,7 @@ const QuotesPreviewPage = () => {
               <option>Accepted</option>
               <option>Declined</option>
               <option>Cancelled</option>
-            </select>
+            </select>}
           </Row>
         </>
       ) : (
@@ -456,6 +507,7 @@ const QuotesPreviewPage = () => {
         </>
       )}
 
+      {isDraft ? <section role="status" className="quote-totals-card"><strong>{quote.draft_can_edit?'Internal draft — not sent to client.':'Prior send may have been delivered. Check status before doing anything else.'}</strong><p>{quote.draft_review_reason}</p>{quote.draft_can_edit && <p>Review every line item, correct pricing and check availability. Use Edit and Save draft if needed. No price or quote is emailed until you explicitly approve below.</p>}{!quote.draft_can_edit && !quote.draft_can_retry && <p>If a send was attempted, check your Sent mailbox and refresh before retrying. An uncertain attempt has a 15-minute safeguard.</p>}</section> : /^AQ-\d+$/.test(String(quote.quote_number || '')) && <p role="note"><strong>Reviewed quote:</strong> Once the client accepts, set Accepted and save; email the saved quote to release payment instructions. Do not mark Confirmed before booking requirements are satisfied.</p>}
       <SectionTitle>Bill To</SectionTitle>
 
       {isEditing ? (
@@ -463,6 +515,7 @@ const QuotesPreviewPage = () => {
           <Row label="Name">
             <input
               value={editQuote.client_name}
+              readOnly={isDraft}
               onChange={(e) => setEditQuote((q) => ({ ...q, client_name: e.target.value }))}
               style={{ width: '100%' }}
             />
@@ -472,6 +525,7 @@ const QuotesPreviewPage = () => {
             <input
               type="email"
               value={editQuote.client_email}
+              readOnly={isDraft}
               onChange={(e) => setEditQuote((q) => ({ ...q, client_email: e.target.value }))}
               style={{ width: '100%' }}
             />
@@ -480,6 +534,7 @@ const QuotesPreviewPage = () => {
           <Row label="Phone">
             <input
               value={editQuote.client_phone}
+              readOnly={isDraft}
               onChange={(e) => setEditQuote((q) => ({ ...q, client_phone: e.target.value }))}
               style={{ width: '100%' }}
             />
@@ -507,7 +562,8 @@ const QuotesPreviewPage = () => {
 
           <Row label="Event Time">
             <input
-              value={editQuote.event_time}
+              type={isDraft ? 'time' : 'text'}
+              value={isDraft ? String(editQuote.event_time||'').slice(0,5) : editQuote.event_time}
               onChange={(e) => setEditQuote((q) => ({ ...q, event_time: e.target.value }))}
               placeholder="e.g. 11:30am - 3:30pm"
               style={{ width: '100%' }}
@@ -635,7 +691,7 @@ const QuotesPreviewPage = () => {
             </span>
           </Row>
 
-          <Row label="Balance (view)">
+          <Row label={isDraft ? 'Proposed total (not due)' : 'Balance (view)'}>
             <div style={{ color: parseFloat(editingBalance) > 0 ? 'red' : 'green', fontWeight: 600 }}>
               ${editingBalance}
             </div>
@@ -651,9 +707,9 @@ const QuotesPreviewPage = () => {
             </span>
           </Row>
 
-          <Row label="Balance">
+          <Row label={isDraft ? 'Status of payment' : 'Balance'}>
             <span style={{ color: parseFloat(balance) > 0 ? 'red' : 'green', fontWeight: 600 }}>
-              ${balance}
+              {isDraft ? 'Not yet due — draft' : '$'+balance}
             </span>
           </Row>
 
@@ -665,6 +721,12 @@ const QuotesPreviewPage = () => {
 
       </div>
 
+      {isDraft && !isEditing && (quote.draft_can_edit || quote.draft_can_retry) && <div className="quote-preview-actions">
+        <button type="button" onClick={approveAndSend} disabled={sendingDraft} style={{padding:'12px 18px',borderRadius:8,background:'#761225',color:'white',fontWeight:700}}>
+          {sendingDraft ? 'Sending…' : quote.draft_can_retry && !quote.draft_can_edit ? 'Retry after checking Sent mail' : 'Approve & email quote'}
+        </button>
+        {quote.draft_can_retry && !quote.draft_can_edit && <button type="button" onClick={reconcileSent} disabled={sendingDraft}>Mark already sent (after checking)</button>}
+      </div>}
       <SectionTitle>Payment History</SectionTitle>
 
       {payments.length > 0 ? (

@@ -34,7 +34,7 @@ export default function gigPushRouter(pool, secret, { service, origins = [] }) {
   }));
   router.put('/preferences', wrap(async (req, res) => {
     const fields = ['new_gigs', 'gig_reminders', 'clock_in_reminders'];
-    const allowed = req.gigPushRole === 'admin' ? [...fields, 'email_subscribers'] : fields;
+    const allowed = req.gigPushRole === 'admin' ? [...fields, 'email_subscribers', 'quote_reviews'] : fields;
     if (fields.some(field => typeof req.body[field] !== 'boolean') ||
         Object.keys(req.body).some(field => !allowed.includes(field) || typeof req.body[field] !== 'boolean')) {
       return res.status(400).json({ error: 'Choose on or off for each notification type.' });
